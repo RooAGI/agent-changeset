@@ -29,7 +29,12 @@ jobs:
           - name: crash
             run: cargo test --locked --no-fail-fast --features failpoints --test crash --test kill
           - name: lint
-            run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+            run: |
+              for file in LICENSE NOTICE; do
+                cmp $file bindings/node/$file
+                cmp $file bindings/python/$file
+              done
+              cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
           - name: node
             run: cd bindings/node && node build.mjs --debug && npm test
           - name: python

@@ -266,6 +266,16 @@ confine the processes that work in a task's folder.
 - [Benchmarks](benchmark/README.md): real conflicts, git's rename cases, power loss
 - [Contributing](AGENTS.md): rules for people and agents who change this code
 
-## License
+## License and credit
 
-[Apache-2.0](LICENSE)
+**Please credit RooAGI when you use Agent Changeset**, also in an online service or inside your
+company. You can copy this line:
+
+```md
+Powered by [Agent Changeset](https://github.com/RooAGI/agent-changeset) from [RooAGI](https://www.rooagi.com)
+```
+
+Agent Changeset is open source under [Apache-2.0](LICENSE): you may use, change and sell software
+that includes it. If you give others a copy, changed or not, credit is required: include
+the [LICENSE](LICENSE), keep the copyright notices, and pass on the [NOTICE](NOTICE), for
+example on your app's page of open-source licenses.

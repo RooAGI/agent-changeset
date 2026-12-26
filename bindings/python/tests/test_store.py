@@ -70,6 +70,52 @@ class StoreTest(unittest.TestCase):
         self.assertEqual(task.resolve(["a.txt"]), [])
         self.assertEqual(task.land(task.merge())["outcome"], "landed")
 
+    def test_the_example_on_the_home_page(self):
+        """Keep it the same as docs/javascripts/home.js."""
+        lines = [
+            "def login(user, password):",
+            "  session = connect()",
+            "  check(user, password)",
+            "  session.open(user)",
+            '  log("signed in")',
+            "  return session",
+        ]
+
+        def file(**changes):
+            changed = [changes.get(f"line{number}", line) for number, line in enumerate(lines)]
+            return "\n".join(changed) + "\n"
+
+        def read(root):
+            return (root / "login.py").read_bytes().decode()
+
+        store = self.open()
+        timeout = "  session = connect(timeout=30)"
+        retries = "  session = connect(retries=3)"
+        both = "  session = connect(timeout=30, retries=3)"
+        user = '  log("signed in", user)'
+        for scene, change in [("apart", {"line4": user}), ("same", {"line1": retries})]:
+            self.write(self.project, "login.py", file())
+            a, b = store.begin(f"{scene}-a"), store.begin(f"{scene}-b")
+            self.write(a.root, "login.py", file(line1=timeout))
+            self.write(b.root, "login.py", file(**change))
+            self.assertEqual(read(self.project), file())
+            self.assertEqual(a.land(a.merge())["outcome"], "landed")
+            self.assertEqual(read(self.project), file(line1=timeout))
+            merged = b.merge()
+            if scene == "apart":
+                expected = file(line1=timeout, line4=user)
+                self.assertEqual(read(b.root), expected)
+            else:
+                expected = file(line1=both)
+                self.assertEqual(merged["outcome"], "conflicts")
+                shown = [line for line in read(b.root).splitlines() if line[:7] not in ("<" * 7, "=" * 7, ">" * 7)]
+                self.assertEqual(shown, [lines[0], timeout, retries, *lines[2:]])
+                self.write(b.root, "login.py", expected)
+                b.resolve(["login.py"])
+                merged = b.merge()
+            self.assertEqual(b.land(merged)["outcome"], "landed")
+            self.assertEqual(read(self.project), expected)
+
     def test_asks_for_approval(self):
         task = self.open().begin("t")
         self.write(task.root, ".husky/pre-commit", "x")

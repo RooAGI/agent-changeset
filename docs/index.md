@@ -5,52 +5,39 @@ hide:
   - toc
 ---
 
-<div class="landing">
-  <section class="landing-hero">
-    <div class="landing-hero__copy">
-      <p class="eyebrow"><span class="eyebrow__dot"></span> A LIBRARY FOR APPS THAT RUN CODING AGENTS</p>
-      <h1 class="landing-title">Several agents, one project, no overwritten work.</h1>
-      <p class="landing-hero__lede">Agent Changeset gives each agent its own copy of your project. When an agent is done, it merges the changes and writes them back safely. If two agents changed the same lines, you get a conflict to resolve, not a lost edit.</p>
-      <div class="landing-hero__actions">
-        <a class="md-button md-button--primary" href="quickstart/">Get started</a>
-        <a class="md-button" href="https://github.com/RooAGI/agent-changeset">View on GitHub <span aria-hidden="true">↗</span></a>
+<div class="home">
+  <header class="home-intro">
+    <h1>Several agents, one project, no overwritten work.</h1>
+    <div>
+      <p>Agent Changeset is a library for apps that run coding agents. Each agent works in its own copy of the project. Finished changes are merged and written back safely.</p>
+      <p class="home-actions"><a class="home-button" href="quickstart/">Get started</a> <a href="https://github.com/RooAGI/agent-changeset">View on GitHub</a></p>
+    </div>
+  </header>
+
+  <section class="stage" data-stage aria-label="Example: two agents edit one file">
+    <p class="home-hidden">Agent A and agent B each get a copy of login.py. If they change different lines, the project ends up with both changes. If they change the same line, a conflict is reported, someone settles it, and the result is written to the project.</p>
+    <div class="stage__bar">
+      <div class="stage__choice" role="group" aria-label="Example">
+        <button type="button" data-scene="apart" aria-pressed="true">Different lines</button>
+        <button type="button" data-scene="same" aria-pressed="false">Same line</button>
       </div>
-      <div class="landing-hero__meta"><span>PYTHON</span><span>JAVASCRIPT</span><span>RUST</span><span>APACHE 2.0</span></div>
+      <button type="button" class="stage__play" data-play>Play</button>
     </div>
-
-    <div class="execution-visual">
-      <div class="execution-visual__top"><span><i></i><i></i><i></i></span><span>EXAMPLE</span></div>
-      <div class="execution-flow">
-        <div class="flow-node"><span class="flow-node__icon">1</span><div><small>YOUR PROJECT</small><strong>Each agent gets its own copy</strong></div></div>
-        <div class="flow-split" aria-hidden="true"><span>↓</span><span>↓</span></div>
-        <div class="flow-pair">
-          <div class="flow-node flow-node--child"><div><small>AGENT A</small><strong>Fixes the login</strong><code>login.py</code></div></div>
-          <div class="flow-node flow-node--child"><div><small>AGENT B</small><strong>Adds a test</strong><code>test_login.py</code></div></div>
-        </div>
-        <div class="flow-split" aria-hidden="true"><span>↓</span><span>↓</span></div>
-        <div class="flow-node flow-node--sandbox"><span class="flow-node__icon">2</span><div><small>YOUR PROJECT</small><strong>Has both changes</strong></div><b>✓</b></div>
-      </div>
-      <div class="execution-visual__foot"><span><i></i> SAME LINES CHANGED?</span><code>reported as a conflict</code></div>
+    <div class="stage__cards" aria-hidden="true">
+      <div class="file file--a" data-card="a"><div class="file__top"><b>Agent A</b><span>own copy</span></div><div class="file__code"></div></div>
+      <div class="file file--project" data-card="project"><div class="file__top"><b>Your project</b><span>login.py</span></div><div class="file__code"></div></div>
+      <div class="file file--b" data-card="b"><div class="file__top"><b>Agent B</b><span>own copy</span></div><div class="file__code"></div></div>
     </div>
+    <div class="stage__steps" role="group" aria-label="Step">
+      <button type="button" data-step="0">Begin</button><button type="button" data-step="1">Work</button><button type="button" data-step="2">Merge</button><button type="button" data-step="3">Land</button>
+    </div>
+    <p class="stage__caption" data-caption>Each agent gets its own copy of the project.</p>
   </section>
+  <p class="home-small stage-note">This is an animation. Our tests run the same example with the real library and get these results. A real conflict also has git's <code>&lt;&lt;&lt;&lt;&lt;&lt;&lt;</code> markers.</p>
 
-  <section class="landing-section landing-section--first">
-    <div class="section-heading">
-      <p class="eyebrow">THE PROBLEM</p>
-      <h2>Agents that share a folder<br><span>get in each other's way.</span></h2>
-    </div>
-    <div class="compare">
-      <article><h3>One shared folder</h3><ul><li>One agent saves over another's edit</li><li>Tests run on half-finished work</li><li>A crash can leave files half written</li><li>Nobody knows which agent changed a file</li></ul></article>
-      <article class="compare__with"><h3>With Agent Changeset</h3><ul><li>Overlapping edits are reported as conflicts</li><li>Each agent works and tests in its own copy</li><li>All of a task's files are written, or none</li><li>Every change is recorded with its agent and time</li></ul></article>
-    </div>
-  </section>
-
-  <section class="landing-section landing-section--code">
-    <div class="section-heading">
-      <p class="eyebrow">HOW YOU USE IT</p>
-      <h2>Three calls in your app:<br><span>begin, merge, land.</span></h2>
-      <p>The same library, with the same results, in Python, JavaScript and Rust.</p>
-    </div>
+  <section class="home-code">
+    <h2>In your app, that is three calls</h2>
+    <p>The same library, with the same results, in Python, JavaScript and Rust.</p>
   </section>
 </div>
 
@@ -107,15 +94,53 @@ hide:
     }
     ```
 
-<div class="landing landing--after-code">
-  <p class="landing-next"><a class="text-link" href="quickstart/">Install it and run your first changeset <span aria-hidden="true">→</span></a></p>
+<div class="home">
+  <p class="home-next"><a href="quickstart/">Install it and run your first changeset</a></p>
 
-  <section class="landing-section">
-    <div class="feature-grid">
-      <article><span class="feature-number">CONFLICTS</span><h3>You decide what overlaps</h3><p>For each conflict you get all three versions: the original, the project's and the agent's.</p><a href="merging/">Merging and conflicts <span aria-hidden="true">→</span></a></article>
-      <article><span class="feature-number">SAFETY</span><h3>Undo, and approve</h3><p>Take a landed change back out. Changes to CI, git hooks and agent settings wait for a person's approval.</p><a href="landing/">Landing, approval and undo <span aria-hidden="true">→</span></a></article>
-      <article><span class="feature-number">HISTORY</span><h3>See who changed what</h3><p>Search by agent, file, task or time, and see the exact difference.</p><a href="history/">Who changed what <span aria-hidden="true">→</span></a></article>
+  <section class="home-split" data-crash>
+    <div>
+      <h2>Cut the power halfway. Go on.</h2>
+      <p>A landing changes every file or none. If the machine dies in the middle, the landing is finished or taken back the next time your app opens the project's store.</p>
+      <p><button type="button" class="home-button" data-crash-button>Land 6 files</button></p>
+      <p class="home-small">This one is an animation. For the release we simulated <a href="testing/">4,500 power cuts</a> on Linux file systems, and all of them recovered.</p>
     </div>
-    <p class="mcp-default-note"><strong>Good to know:</strong> it runs on macOS, Linux and Windows. It needs git installed, but your project does not have to be a git repository. It does not run agents, and it is not a sandbox: use <a href="https://rooagi.github.io/agent-supervisor/">Agent Supervisor</a> to run and confine their processes.</p>
+    <div class="disk">
+      <div class="disk__files" aria-hidden="true"></div>
+      <p class="disk__status" data-crash-status aria-live="polite">All 6 files are the old version.</p>
+    </div>
+  </section>
+
+  <section class="home-split home-split--flip" data-log>
+    <div>
+      <h2>Ask who changed a file</h2>
+      <p>Every landing is recorded with its agent, files and time. Changes made by people or other programs show up too, as <code>outside</code>.</p>
+      <div class="stage__choice" role="group" aria-label="Show changes by">
+        <button type="button" data-who="" aria-pressed="true">Everyone</button>
+        <button type="button" data-who="agent-a" aria-pressed="false">agent-a</button>
+        <button type="button" data-who="agent-b" aria-pressed="false">agent-b</button>
+        <button type="button" data-who="outside" aria-pressed="false">outside</button>
+      </div>
+      <p class="home-small"><a href="history/">Search by file, task, label or time</a></p>
+    </div>
+    <div class="log">
+      <p class="log__command"><code data-log-command>agent-changeset history --config app.json</code></p>
+      <ol>
+        <li data-by="agent-b"><time>14:32</time><b>agent-b</b><span>M login.py</span></li>
+        <li data-by="agent-a"><time>14:31</time><b>agent-a</b><span>M login.py</span></li>
+        <li data-by="outside"><time>14:20</time><b>outside</b><span>M README.md</span></li>
+        <li data-by="agent-a"><time>13:58</time><b>agent-a</b><span>A tests/test_login.py</span></li>
+        <li data-by="agent-b"><time>13:40</time><b>agent-b</b><span>D old_login.py</span></li>
+      </ol>
+    </div>
+  </section>
+
+  <section class="home-facts">
+    <h2>Before you start</h2>
+    <dl>
+      <div><dt>Runs on</dt><dd>macOS, Linux and Windows</dd></div>
+      <div><dt>Needs git</dt><dd>The git program, 2.38 or newer. Your project does not have to be a git repository.</dd></div>
+      <div><dt>Asks first</dt><dd>Changes to CI, git hooks and agent settings wait for <a href="landing/#approval">approval</a>.</dd></div>
+      <div><dt>Is not a sandbox</dt><dd>Use <a href="https://rooagi.github.io/agent-supervisor/">Agent Supervisor</a> to run and confine the agents' processes.</dd></div>
+    </dl>
   </section>
 </div>

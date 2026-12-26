@@ -217,8 +217,10 @@
       const open = clashes.filter((clash) => time >= clash.from + FLIGHT);
       counts.changes.textContent = flights.filter((flight) => time >= flight.from + FLIGHT).length;
       counts.conflicts.textContent = open.length;
-      conflictCount.classList.toggle("is-open", open.some((clash) => time < clash.until));
-      conflictCount.querySelector("dt").textContent = open.some((clash) => time < clash.until) ? "conflict" : "conflict, resolved";
+      const unsettled = open.some((clash) => time < clash.until);
+      conflictCount.classList.toggle("is-open", unsettled);
+      const name = open.length === 1 ? "conflict" : "conflicts";
+      conflictCount.querySelector("dt").textContent = open.length && !unsettled ? `${name}, resolved` : name;
     }
 
     function tick(now) {

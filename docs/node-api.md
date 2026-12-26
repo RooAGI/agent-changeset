@@ -4,6 +4,8 @@
 npm install @rooagi/agent-changeset
 ```
 
+`agent-changeset` is the same package under a shorter name.
+
 It needs Node.js 20 or newer. Every operation runs on a worker thread and returns a promise. TypeScript types are
 included; [`index.d.ts`](https://github.com/RooAGI/agent-changeset/blob/main/bindings/node/index.d.ts)
 describes every field.

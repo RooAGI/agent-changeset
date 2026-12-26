@@ -106,6 +106,8 @@ Calls block and let other threads run. With asyncio, use
 npm install @rooagi/agent-changeset
 ```
 
+`agent-changeset` is the same package under a shorter name.
+
 ```js
 import { Store } from '@rooagi/agent-changeset'
 

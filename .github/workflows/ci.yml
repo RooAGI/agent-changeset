@@ -48,7 +48,8 @@ jobs:
       - uses: actions/setup-python@v5
         if: matrix.suite.name == 'python'
         with:
-          python-version: '3.9'
+          # The oldest supported version, which GitHub no longer has for Linux.
+          python-version: ${{ runner.os == 'Linux' && '3.13' || '3.9' }}
       - name: Run
         run: ${{ matrix.suite.run }}
 

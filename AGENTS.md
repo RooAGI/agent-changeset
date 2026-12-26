@@ -15,7 +15,7 @@ Rules for people and agents who change this code.
 - **Never commit benchmark data.** It is under other licenses.
 - **Same results everywhere.** If `tests/conformance.txt` changes, explain why.
 - **Telemetry** must not contain paths, labels, messages or contents.
-- Update `docs/design.md` when a guarantee or the storage layout changes.
+- Update `docs/` when the API or a setting changes, and `docs/design.md` when a guarantee or the storage layout changes.
 - Commits have no co-author lines for tools.
 
 ```sh

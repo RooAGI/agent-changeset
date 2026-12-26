@@ -1,56 +1,137 @@
 ---
+title: Home
 hide:
   - navigation
   - toc
 ---
 
-<div class="landing">
-  <section class="landing-hero">
-    <div class="landing-hero__copy">
-      <p class="eyebrow"><span class="eyebrow__dot"></span> ROOAGI · AGENT CHANGESET</p>
-      <h1>Let agents work side by side.</h1>
-      <p class="landing-hero__lede">Give each agent task its own copy of a project, merge the results, and land them safely. It works with or without git, from Rust, Python and Node.js.</p>
-      <div class="landing-hero__actions">
-        <a class="md-button md-button--primary" href="quickstart/">Get started</a>
-        <a class="md-button" href="https://github.com/RooAGI/agent-changeset">Explore on GitHub <span aria-hidden="true">↗</span></a>
-      </div>
-      <div class="landing-hero__meta"><span>OPEN SOURCE</span><span>RUST CORE</span><span>PYTHON + NODE.JS</span><span>APACHE 2.0</span></div>
+<div class="home">
+  <header class="home-intro">
+    <h1>Several agents, one project, no overwritten work.</h1>
+    <div>
+      <p>Agent Changeset is a library for apps that run coding agents. Each agent works in its own copy of the project. Finished changes are merged and written back safely.</p>
+      <p class="home-actions"><a class="home-button" href="quickstart/">Get started</a> <a href="https://github.com/RooAGI/agent-changeset">View on GitHub</a></p>
     </div>
+  </header>
 
-    <div class="execution-visual">
-      <div class="execution-visual__top"><span><i></i><i></i><i></i></span><span>ONE CHANGESET</span></div>
-      <div class="execution-flow">
-        <div class="flow-node"><span class="flow-node__icon">1</span><div><small>BEGIN</small><strong>Your project, as it is now</strong></div><b>●</b></div>
-        <div class="flow-link">copied to a separate folder</div>
-        <div class="flow-node flow-node--child"><span class="flow-node__icon">2</span><div><small>WORK</small><strong>The task's own folder</strong></div><b>●</b></div>
-        <div class="flow-link">combined with what changed meanwhile</div>
-        <div class="flow-node"><span class="flow-node__icon">3</span><div><small>MERGE</small><strong>Clean, or conflicts to resolve</strong></div><b>●</b></div>
-        <div class="flow-link">every file, or none</div>
-        <div class="flow-node flow-node--sandbox"><span class="flow-node__icon">4</span><div><small>LAND</small><strong>Ordinary changes in your project</strong></div><b>✓</b></div>
+  <section class="wall" data-wall="assets/twelve-agents.json" aria-label="Twelve agents change one project">
+    <p class="home-hidden">A replay of a real run. Twelve agents make 96 changes to 90 files of one project at the same time. Two of them change the same line, which is reported as a conflict and resolved. All 96 changes end up in the project.</p>
+    <canvas aria-hidden="true"></canvas>
+    <dl class="wall__numbers" aria-hidden="true">
+      <div><dd>12</dd><dt>agents at once</dt></div>
+      <div><dd data-count="changes">96</dd><dt>changes landed</dt></div>
+      <div class="wall__conflict"><dd data-count="conflicts">1</dd><dt>conflict, resolved</dt></div>
+      <div class="wall__lost"><dd>0</dd><dt>changes lost</dt></div>
+    </dl>
+    <button type="button" class="wall__play" data-wall-play>Pause</button>
+  </section>
+  <p class="home-small stage-note">Each tile is a file, and each color is an agent. Replay of a <a href="https://github.com/RooAGI/agent-changeset/blob/main/bindings/python/examples/twelve_agents.py">real run</a> with the library that took 53 seconds. The agents were scripts, not AI models. <a href="merging/">See a conflict up close</a></p>
+
+  <section class="home-code">
+    <h2>In your app, that is three calls</h2>
+    <p>The same library, with the same results, in Python, JavaScript and Rust.</p>
+  </section>
+</div>
+
+=== "Python"
+
+    ```python
+    from agent_changeset import Actor, Store
+
+    store = Store("/path/to/project", "/path/to/app-data")
+
+    task = store.begin("fix-login", Actor("agent-a"))    # 1. a copy for this agent
+    run_agent(task.root)                                 #    your agent works there
+
+    merged = task.merge()                                # 2. combine with the project
+    if merged["outcome"] == "clean":
+        task.land(merged)                                # 3. write it to the project
+    else:
+        print(merged["conflicts"])                       #    or resolve what overlaps
+    ```
+
+=== "JavaScript"
+
+    ```js
+    import { Store } from '@rooagi/agent-changeset'
+
+    const store = await Store.open({ projectRoot: '/path/to/project', dataDir: '/path/to/app-data' })
+
+    const task = await store.begin('fix-login', { agent: 'agent-a' }) // 1. a copy for this agent
+    await runAgent(task.root) //                                         your agent works there
+
+    const merged = await task.merge() //                                 2. combine with the project
+    if (merged.outcome === 'clean') {
+      await task.land(merged) //                                         3. write it to the project
+    } else {
+      console.log(merged.conflicts) //                                   or resolve what overlaps
+    }
+    ```
+
+=== "Rust"
+
+    ```rust
+    use agent_changeset::{Actor, LandOptions, Merge, Store, StoreOptions};
+
+    let store = Store::open(StoreOptions::new("/path/to/project", "/path/to/app-data"))?;
+
+    let task = store.begin_as("fix-login", Actor::new("agent-a"))?; // 1. a copy for this agent
+    run_agent(task.root())?;                                        //    your agent works there
+
+    match task.merge()? {                                           // 2. combine with the project
+        Merge::Clean(merged) => {
+            task.land(&merged, LandOptions::default())?;            // 3. write it to the project
+        }
+        Merge::Conflicts(conflicts) => println!("{conflicts:?}"),   //    or resolve what overlaps
+    }
+    ```
+
+<div class="home">
+  <p class="home-next"><a href="quickstart/">Install it and run your first changeset</a></p>
+
+  <section class="crash" data-crash>
+    <h2>No half-finished changes after a power cut</h2>
+    <p>An agent changed 6 files, and they are being written to your project. After 3 of them, the power goes out.</p>
+    <p class="home-hidden">Without Agent Changeset, 3 files are new and 3 are old after the restart, and the project is broken. With it, the other 3 files are written after the restart, and all 6 are new.</p>
+    <div class="crash__sides" aria-hidden="true">
+      <div class="crash__side"><h3>Files written one by one</h3><div class="crash__files"></div><p class="crash__result crash__result--bad">3 new, 3 old. The project is broken.</p></div>
+      <div class="crash__side"><h3>With Agent Changeset</h3><div class="crash__files"></div><p class="crash__result crash__result--good">All 6 new. It finished the change.</p></div>
+    </div>
+    <div class="crash__bar"><p data-crash-status>After the restart</p><button type="button" class="home-button" data-crash-button>Play</button></div>
+    <p class="home-small">The change is finished when your app next opens the project. If no file was replaced before the power cut, all 6 stay old instead. This is an animation; we tested the library with <a href="testing/">4,500 simulated power cuts</a> on Linux.</p>
+  </section>
+
+  <section class="home-split home-split--flip" data-log>
+    <div>
+      <h2>Ask who changed a file</h2>
+      <p>Every landing is recorded with its agent, files and time. Changes made by people or other programs show up too, as <code>outside</code>.</p>
+      <div class="stage__choice" role="group" aria-label="Show changes by">
+        <button type="button" data-who="" aria-pressed="true">Everyone</button>
+        <button type="button" data-who="agent-a" aria-pressed="false">agent-a</button>
+        <button type="button" data-who="agent-b" aria-pressed="false">agent-b</button>
+        <button type="button" data-who="outside" aria-pressed="false">outside</button>
       </div>
-      <div class="execution-visual__foot"><span><i></i> RECORDED</span><code>who → what → when</code></div>
+      <p class="home-small"><a href="history/">Search by file, task, label or time</a></p>
+    </div>
+    <div class="log">
+      <p class="log__command"><code data-log-command>agent-changeset history --config app.json</code></p>
+      <ol>
+        <li data-by="agent-b"><time>14:32</time><b>agent-b</b><span>M login.py</span></li>
+        <li data-by="agent-a"><time>14:31</time><b>agent-a</b><span>M login.py</span></li>
+        <li data-by="outside"><time>14:20</time><b>outside</b><span>M README.md</span></li>
+        <li data-by="agent-a"><time>13:58</time><b>agent-a</b><span>A tests/test_login.py</span></li>
+        <li data-by="agent-b"><time>13:40</time><b>agent-b</b><span>D old_login.py</span></li>
+      </ol>
     </div>
   </section>
 
-  <section class="capability-ribbon" aria-label="Project highlights">
-    <div><strong>Isolated</strong><span>One folder for each task, with uncommitted changes</span></div>
-    <div><strong>All or nothing</strong><span>Landings survive crashes and can be undone</span></div>
-    <div><strong>Accountable</strong><span>Which agent changed which file, and when</span></div>
-    <div><strong>Portable</strong><span>macOS, Linux and Windows, with or without git</span></div>
-  </section>
-
-  <section class="landing-section">
-    <div class="section-heading">
-      <p class="eyebrow">WHY</p>
-      <h2>One folder is not enough<br><span>for several agents.</span></h2>
-      <p>Agents that share a project folder see each other's half-finished edits, and test a mixture of everyone's work. Agent Changeset keeps them apart until their work is ready.</p>
-    </div>
-    <div class="feature-grid">
-      <article><span class="feature-number">01 / MERGE</span><h3>Conflicts are reported</h3><p>Changes are combined with a three-way merge. Where they overlap, you get the conflict and all three versions. Nothing is silently overwritten.</p><a href="merging/">Merging and conflicts <span aria-hidden="true">→</span></a></article>
-      <article><span class="feature-number">02 / LAND</span><h3>Your files stay safe</h3><p>A landing changes every file or none, even if it is interrupted. Changes to CI, git hooks and agent settings wait for approval.</p><a href="landing/">Landing, approval and undo <span aria-hidden="true">→</span></a></article>
-      <article><span class="feature-number">03 / HISTORY</span><h3>Ask who changed what</h3><p>Search by agent, file, task or time, and see the difference. Use the library or the read-only command.</p><a href="history/">Who changed what <span aria-hidden="true">→</span></a></article>
-    </div>
-    <p class="mcp-default-note"><strong>Not a sandbox:</strong> a separate folder does not stop a process from reading or writing elsewhere. Use <a href="https://rooagi.github.io/agent-supervisor/">Agent Supervisor</a> to run and confine the processes that work in a task's folder.</p>
-    <a class="text-link" href="design/">Read the guarantees and where they end <span aria-hidden="true">→</span></a>
+  <section class="home-facts">
+    <h2>Before you start</h2>
+    <dl>
+      <div><dt>Runs on</dt><dd>macOS, Linux and Windows</dd></div>
+      <div><dt>Needs git</dt><dd>The git program, 2.38 or newer. Your project does not have to be a git repository.</dd></div>
+      <div><dt>Asks first</dt><dd>Changes to CI, git hooks and agent settings wait for <a href="landing/#approval">approval</a>.</dd></div>
+      <div><dt>Is not a sandbox</dt><dd>Use <a href="https://rooagi.github.io/agent-supervisor/">Agent Supervisor</a> to run and confine the agents' processes.</dd></div>
+    </dl>
   </section>
 </div>

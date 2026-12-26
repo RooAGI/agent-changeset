@@ -4,6 +4,31 @@
 now, and the task's result. It never changes the project. The task's folder then
 holds the merged files.
 
+<div class="demo">
+<section class="stage" data-stage aria-label="Example: two agents edit one file">
+  <p class="home-hidden">Agent A and agent B each get a copy of login.py. If they change different lines, the project ends up with both changes. If they change the same line, a conflict is reported, someone settles it, and the result is written to the project.</p>
+  <div class="stage__bar">
+    <div class="stage__choice" role="group" aria-label="Example">
+      <button type="button" data-scene="apart" aria-pressed="true">Different lines</button>
+      <button type="button" data-scene="same" aria-pressed="false">Same line</button>
+    </div>
+    <button type="button" class="stage__play" data-play>Play</button>
+  </div>
+  <div class="stage__cards" aria-hidden="true">
+    <div class="file file--a" data-card="a"><div class="file__top"><b>Agent A</b><span>own copy</span></div><div class="file__code"></div></div>
+    <div class="file file--project" data-card="project"><div class="file__top"><b>Your project</b><span>login.py</span></div><div class="file__code"></div></div>
+    <div class="file file--b" data-card="b"><div class="file__top"><b>Agent B</b><span>own copy</span></div><div class="file__code"></div></div>
+  </div>
+  <div class="stage__steps" role="group" aria-label="Step">
+    <button type="button" data-step="0">Begin</button><button type="button" data-step="1">Work</button><button type="button" data-step="2">Merge</button><button type="button" data-step="3">Land</button>
+  </div>
+  <p class="stage__caption" data-caption>Each agent gets its own copy of the project.</p>
+</section>
+</div>
+
+This is an animation. Our tests run the same example with the real library and get
+these results. A real conflict also has git's `<<<<<<<` markers.
+
 ## Resolve conflicts
 
 If both sides changed the same lines, the outcome is `conflicts`. Fix the files in

@@ -14,26 +14,18 @@ hide:
     </div>
   </header>
 
-  <section class="stage" data-stage aria-label="Example: two agents edit one file">
-    <p class="home-hidden">Agent A and agent B each get a copy of login.py. If they change different lines, the project ends up with both changes. If they change the same line, a conflict is reported, someone settles it, and the result is written to the project.</p>
-    <div class="stage__bar">
-      <div class="stage__choice" role="group" aria-label="Example">
-        <button type="button" data-scene="apart" aria-pressed="true">Different lines</button>
-        <button type="button" data-scene="same" aria-pressed="false">Same line</button>
-      </div>
-      <button type="button" class="stage__play" data-play>Play</button>
-    </div>
-    <div class="stage__cards" aria-hidden="true">
-      <div class="file file--a" data-card="a"><div class="file__top"><b>Agent A</b><span>own copy</span></div><div class="file__code"></div></div>
-      <div class="file file--project" data-card="project"><div class="file__top"><b>Your project</b><span>login.py</span></div><div class="file__code"></div></div>
-      <div class="file file--b" data-card="b"><div class="file__top"><b>Agent B</b><span>own copy</span></div><div class="file__code"></div></div>
-    </div>
-    <div class="stage__steps" role="group" aria-label="Step">
-      <button type="button" data-step="0">Begin</button><button type="button" data-step="1">Work</button><button type="button" data-step="2">Merge</button><button type="button" data-step="3">Land</button>
-    </div>
-    <p class="stage__caption" data-caption>Each agent gets its own copy of the project.</p>
+  <section class="wall" data-wall="assets/twelve-agents.json" aria-label="Twelve agents change one project">
+    <p class="home-hidden">A replay of a real run. Twelve agents make 96 changes to 90 files of one project at the same time. Two of them change the same line, which is reported as a conflict and resolved. All 96 changes end up in the project.</p>
+    <canvas aria-hidden="true"></canvas>
+    <dl class="wall__numbers" aria-hidden="true">
+      <div><dd>12</dd><dt>agents at once</dt></div>
+      <div><dd data-count="changes">96</dd><dt>changes landed</dt></div>
+      <div class="wall__conflict"><dd data-count="conflicts">1</dd><dt>conflict, resolved</dt></div>
+      <div class="wall__lost"><dd>0</dd><dt>changes lost</dt></div>
+    </dl>
+    <button type="button" class="wall__play" data-wall-play>Pause</button>
   </section>
-  <p class="home-small stage-note">This is an animation. Our tests run the same example with the real library and get these results. A real conflict also has git's <code>&lt;&lt;&lt;&lt;&lt;&lt;&lt;</code> markers.</p>
+  <p class="home-small stage-note">Each tile is a file, and each color is an agent. Replay of a <a href="https://github.com/RooAGI/agent-changeset/blob/main/bindings/python/examples/twelve_agents.py">real run</a> with the library that took 53 seconds. The agents were scripts, not AI models. <a href="merging/">See a conflict up close</a></p>
 
   <section class="home-code">
     <h2>In your app, that is three calls</h2>

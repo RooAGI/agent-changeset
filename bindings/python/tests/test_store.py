@@ -70,7 +70,7 @@ class StoreTest(unittest.TestCase):
         self.assertEqual(task.resolve(["a.txt"]), [])
         self.assertEqual(task.land(task.merge())["outcome"], "landed")
 
-    def test_the_example_on_the_home_page(self):
+    def test_the_example_in_the_docs(self):
         """Keep it the same as docs/javascripts/home.js."""
         lines = [
             "def login(user, password):",

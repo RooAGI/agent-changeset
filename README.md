@@ -29,8 +29,9 @@ copy of the project and bring the finished changes back. It can:
 - **undo:** a landed changeset can be reversed while its files are unchanged;
 - **remember:** you can ask later which files changed, by which agent, and when.
 
-It works for projects **with or without git**, and is built for macOS, Linux,
-and Windows. It needs git 2.38 or newer on the machine.
+Use it from [**Python**](#python), [**JavaScript or TypeScript**](#javascript-and-typescript),
+or [**Rust**](#rust). It works for projects **with or without git**, and is built
+for macOS, Linux, and Windows. It needs git 2.38 or newer on the machine.
 
 ## How it works
 
@@ -55,17 +56,73 @@ only where its changes are made.
 
 ## Use
 
-The core is a Rust library, with bindings for Node.js in
-[`bindings/node`](bindings/node) and for Python in
-[`bindings/python`](bindings/python). They are not on crates.io, npm or PyPI yet:
+Use it from **Python, JavaScript or TypeScript, and Rust**. All three run the same
+Rust core, so they have the same features and give the same results.
+
+| Language | Package | Needs | Reference |
+| --- | --- | --- | --- |
+| **Python** | [`bindings/python`](bindings/python), with type hints | Python 3.9 or newer | [Python API](docs/python-api.md) |
+| **JavaScript, TypeScript** | [`bindings/node`](bindings/node), with TypeScript types | Node.js 20 or newer | [Node.js API](docs/node-api.md) |
+| **Rust** | this crate | Rust 1.89 or newer | [Rust API](docs/rust-api.md) |
+
+0.1.0 is not on PyPI, npm or crates.io yet. Python and Node.js build it from
+source, which needs [Rust](https://rustup.rs).
+
+### Python
+
+```sh
+pip install "git+https://github.com/RooAGI/agent-changeset@v0.1.0#subdirectory=bindings/python"
+```
+
+```python
+from agent_changeset import Actor, Store
+
+store = Store("/path/to/project", "/path/to/app-data")
+
+task = store.begin("task-42", Actor("writer", {"run": "7"}))
+run_agent(task.root)                # your code; the agent works in this folder
+
+merged = task.merge()
+if merged["outcome"] == "clean":
+    landing = task.land(merged)     # landed, project_changed or needs_approval
+else:
+    ...                             # fix merged["conflicts"], call task.resolve, merge again
+```
+
+Calls block and let other threads run. With asyncio, use
+`await asyncio.to_thread(task.merge)`.
+
+### JavaScript and TypeScript
+
+```sh
+git clone --branch v0.1.0 https://github.com/RooAGI/agent-changeset
+(cd agent-changeset/bindings/node && node build.mjs)
+npm install ./agent-changeset/bindings/node    # in your app
+```
+
+```js
+import { Store } from '@rooagi/agent-changeset'
+
+const store = await Store.open({ projectRoot: '/path/to/project', dataDir: '/path/to/app-data' })
+
+const task = await store.begin('task-42', { agent: 'writer', labels: { run: '7' } })
+await runAgent(task.root) // your code; the agent works in this folder
+
+const merged = await task.merge()
+if (merged.outcome === 'clean') {
+  const landing = await task.land(merged) // landed, project_changed or needs_approval
+} else {
+  // fix merged.conflicts, call task.resolve, merge again
+}
+```
+
+Every operation returns a promise and runs on a worker thread. It is for Node.js,
+not browsers.
+
+### Rust
 
 ```sh
 cargo add agent-changeset --git https://github.com/RooAGI/agent-changeset --tag v0.1.0
-cargo install --git https://github.com/RooAGI/agent-changeset --tag v0.1.0 agent-changeset   # the command
-
-cd bindings/node && node build.mjs    # the Node.js module, from a checkout
-
-pip install "git+https://github.com/RooAGI/agent-changeset@v0.1.0#subdirectory=bindings/python"
 ```
 
 ```rust
@@ -87,16 +144,17 @@ match changeset.merge()? {
 }
 ```
 
-```js
-import { Store } from '@rooagi/agent-changeset'
+### The command
 
-const store = await Store.open({ projectRoot, dataDir })
-const changeset = await store.begin('task-42', { agent: 'writer', labels: { run: '7' } })
-const merged = await changeset.merge()
-if (merged.outcome === 'clean') await changeset.land(merged)
+`agent-changeset` shows the [history](#who-changed-what) in a terminal:
+
+```sh
+cargo install --git https://github.com/RooAGI/agent-changeset --tag v0.1.0 agent-changeset
 ```
 
-`StoreOptions` can be read from a JSON file. The library is configured only
+### Configuration
+
+The options can be read from a JSON file. The library is configured only
 through it, never through environment variables:
 
 ```json

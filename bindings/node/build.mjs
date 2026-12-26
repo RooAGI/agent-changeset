@@ -12,7 +12,7 @@ const { values } = parseArgs({
 })
 const here = dirname(fileURLToPath(import.meta.url))
 const name = values.as ?? `${process.platform}-${process.arch}`
-const args = ['build', '--package', 'agent-changeset-node', '--message-format=json-render-diagnostics']
+const args = ['build', '--package', 'agent-changeset-node', '--locked', '--message-format=json-render-diagnostics']
 if (!values.debug) args.push('--release')
 if (values.target) args.push('--target', values.target)
 const output = execFileSync('cargo', args, {

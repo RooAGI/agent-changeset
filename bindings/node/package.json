@@ -1,6 +1,6 @@
 {
   "name": "@rooagi/agent-changeset",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Isolate, merge and safely land file changes from parallel agents",
   "license": "Apache-2.0",
   "repository": {
@@ -11,7 +11,7 @@
   "type": "module",
   "main": "index.js",
   "types": "index.d.ts",
-  "files": ["index.js", "index.d.ts", "*.node", "LICENSE", "NOTICE"],
+  "files": ["index.js", "index.d.ts", "*.node", "README.md", "LICENSE", "NOTICE"],
   "engines": { "node": ">=20" },
   "scripts": {
     "build": "node build.mjs",

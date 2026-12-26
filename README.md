@@ -73,13 +73,13 @@ Rust core, so they have the same features and give the same results.
 | **JavaScript, TypeScript** | [`bindings/node`](bindings/node), with TypeScript types | Node.js 20 or newer | [Node.js API](docs/node-api.md) |
 | **Rust** | this crate | Rust 1.89 or newer | [Rust API](docs/rust-api.md) |
 
-0.1.0 is not on PyPI, npm or crates.io yet. Python and Node.js build it from
-source, which needs [Rust](https://rustup.rs).
+The Python and Node.js packages include builds for macOS, Linux (glibc 2.28 or
+newer) and Windows (x64).
 
 ### Python
 
 ```sh
-pip install "git+https://github.com/RooAGI/agent-changeset@v0.1.0#subdirectory=bindings/python"
+pip install agent-changeset
 ```
 
 ```python
@@ -103,10 +103,10 @@ Calls block and let other threads run. With asyncio, use
 ### JavaScript and TypeScript
 
 ```sh
-git clone --branch v0.1.0 https://github.com/RooAGI/agent-changeset
-(cd agent-changeset/bindings/node && node build.mjs)
-npm install ./agent-changeset/bindings/node    # in your app
+npm install @rooagi/agent-changeset
 ```
+
+`agent-changeset` is the same package under a shorter name.
 
 ```js
 import { Store } from '@rooagi/agent-changeset'
@@ -130,7 +130,7 @@ not browsers.
 ### Rust
 
 ```sh
-cargo add agent-changeset --git https://github.com/RooAGI/agent-changeset --tag v0.1.0
+cargo add agent-changeset
 ```
 
 ```rust
@@ -157,7 +157,7 @@ match changeset.merge()? {
 `agent-changeset` shows the [history](#who-changed-what) in a terminal:
 
 ```sh
-cargo install --git https://github.com/RooAGI/agent-changeset --tag v0.1.0 agent-changeset
+cargo install agent-changeset
 ```
 
 ### Configuration

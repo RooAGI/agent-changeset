@@ -200,6 +200,14 @@ confine the processes that work in a task's folder.
 - [Benchmarks](benchmark/README.md): real conflicts, git's rename cases, power loss
 - [Contributing](AGENTS.md): rules for people and agents who change this code
 
-## License
+## License and credit
 
-[Apache-2.0](LICENSE)
+[Apache-2.0](LICENSE). You may use, change and sell software that includes Agent
+Changeset. If you give others a copy of it, changed or not, the license requires you
+to include the [LICENSE](LICENSE), keep the copyright notices, and pass on the credit
+in [NOTICE](NOTICE), for example on your app's page of open-source licenses.
+
+If you use it in a service or inside your company, we would appreciate a mention, but
+it is not required:
+
+> Uses [Agent Changeset](https://github.com/RooAGI/agent-changeset) by [RooAGI](https://www.rooagi.com)

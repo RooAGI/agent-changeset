@@ -202,12 +202,14 @@ confine the processes that work in a task's folder.
 
 ## License and credit
 
-[Apache-2.0](LICENSE). You may use, change and sell software that includes Agent
-Changeset. If you give others a copy of it, changed or not, the license requires you
-to include the [LICENSE](LICENSE), keep the copyright notices, and pass on the credit
-in [NOTICE](NOTICE), for example on your app's page of open-source licenses.
+**Please credit RooAGI when you use Agent Changeset**, also in an online service or inside your
+company. You can copy this line:
 
-If you use it in a service or inside your company, we would appreciate a mention, but
-it is not required:
+```md
+Powered by [Agent Changeset](https://github.com/RooAGI/agent-changeset) from [RooAGI](https://www.rooagi.com)
+```
 
-> Uses [Agent Changeset](https://github.com/RooAGI/agent-changeset) by [RooAGI](https://www.rooagi.com)
+Agent Changeset is open source under [Apache-2.0](LICENSE): you may use, change and sell software
+that includes it. If you give others a copy, changed or not, credit is required: include
+the [LICENSE](LICENSE), keep the copyright notices, and pass on the [NOTICE](NOTICE), for
+example on your app's page of open-source licenses.

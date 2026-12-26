@@ -173,6 +173,6 @@ must deny it. This library is not a sandbox.
   equal `tests/conformance.txt` on every system, with and without git.
 
 Crash tests end programs, not the machine, and skip disk flushes for speed.
-[`benchmark/`](../benchmark/README.md) simulates power loss on Linux file systems,
+[`benchmark/`](https://github.com/RooAGI/agent-changeset/tree/main/benchmark) simulates power loss on Linux file systems,
 and runs merges that others collected. Power loss on macOS and Windows is not
 tested.

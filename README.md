@@ -195,6 +195,7 @@ confine the processes that work in a task's folder.
 
 ## More
 
+- [Documentation](https://rooagi.github.io/agent-changeset/): quickstart, guides and API reference
 - [Design](docs/design.md): guarantees, storage, recovery, and threats
 - [Benchmarks](benchmark/README.md): real conflicts, git's rename cases, power loss
 - [Contributing](AGENTS.md): rules for people and agents who change this code

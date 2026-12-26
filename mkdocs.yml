@@ -1,0 +1,94 @@
+site_name: RooAGI Agent Changeset
+site_description: Give each agent task its own copy of a project, merge the results, and land them safely.
+site_url: https://rooagi.github.io/agent-changeset/
+repo_url: https://github.com/RooAGI/agent-changeset
+repo_name: RooAGI/agent-changeset
+edit_uri: edit/main/docs/
+
+theme:
+  name: material
+  language: en
+  logo: assets/icon.svg
+  favicon: assets/icon.svg
+  font:
+    text: Inter
+    code: JetBrains Mono
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-night
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-sunny
+        name: Switch to light mode
+  features:
+    - navigation.instant
+    - navigation.tabs
+    - navigation.tabs.sticky
+    - navigation.sections
+    - navigation.top
+    - content.code.copy
+    - content.action.edit
+    - content.tabs.link
+    - search.suggest
+    - search.highlight
+
+nav:
+  - Home: index.md
+  - Get started:
+      - Quickstart: quickstart.md
+      - Configuration: configuration.md
+  - Guides:
+      - Merging and conflicts: merging.md
+      - Landing, approval and undo: landing.md
+      - Who changed what: history.md
+      - Telemetry: telemetry.md
+  - API reference:
+      - Rust API: rust-api.md
+      - Python API: python-api.md
+      - Node.js API: node-api.md
+      - Errors: errors.md
+  - Internals:
+      - Design and guarantees: design.md
+      - Testing and benchmarks: testing.md
+  - Releases:
+      - How to release: releases/index.md
+      - 0.1.0: releases/0.1.0.md
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.inlinehilite
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+  - pymdownx.tabbed:
+      alternate_style: true
+
+extra_css:
+  - stylesheets/extra.css
+
+extra:
+  generator: false
+  social:
+    - icon: fontawesome/brands/github
+      link: https://github.com/RooAGI/agent-changeset
+      name: RooAGI Agent Changeset on GitHub
+
+copyright: Apache-2.0 licensed · Built by <a href="https://www.rooagi.com">RooAGI</a>

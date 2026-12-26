@@ -14,7 +14,7 @@ repository = "https://github.com/RooAGI/agent-changeset"
 readme = "README.md"
 keywords = ["agents", "merge", "worktree", "isolation", "changeset"]
 categories = ["development-tools", "filesystem"]
-exclude = ["benchmark/**", "bindings/**", ".github/**"]
+exclude = ["assets/*.gif", "benchmark/**", "bindings/**", ".github/**"]
 
 [features]
 default = ["telemetry"]

@@ -10,6 +10,14 @@
 **Let several agents change the same project at once, then merge their work and
 land it safely.**
 
+<p align="center">
+  <img alt="Twelve agents, each with its own color, change 90 files of one project at the same time. One conflict turns red and is resolved. It ends with 96 changes landed and 0 lost." src="assets/twelve-agents.gif" width="820">
+</p>
+
+Each tile is a file, and each color is an agent. This is a sped-up replay of a
+[real run](bindings/python/examples/twelve_agents.py) with the library, in which
+scripts stood in for the agents: 96 changes, 1 conflict, 0 lost.
+
 > **Status: early.** 0.1.0 is the first release. No application uses it yet, and
 > its API may still change.
 

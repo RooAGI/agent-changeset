@@ -10,8 +10,8 @@
 **Let several agents change the same project at once, then merge their work and
 land it safely.**
 
-> **Status: early.** The library works and is tested, but it is not published
-> yet, no application uses it yet, and its API may still change.
+> **Status: early.** 0.1.0 is the first release. No application uses it yet, and
+> its API may still change.
 
 When agents share one project folder, they see each other's half-finished
 edits, and their builds and tests run against a mixture of everyone's work.
@@ -56,7 +56,14 @@ only where its changes are made.
 ## Use
 
 The core is a Rust library, with a Node.js binding in
-[`bindings/node`](bindings/node).
+[`bindings/node`](bindings/node). They are not on crates.io or npm yet:
+
+```sh
+cargo add agent-changeset --git https://github.com/RooAGI/agent-changeset --tag v0.1.0
+cargo install --git https://github.com/RooAGI/agent-changeset --tag v0.1.0 agent-changeset   # the command
+
+cd bindings/node && node build.mjs    # the Node.js module, from a checkout
+```
 
 ```rust
 let store = Store::open(StoreOptions::new("/path/to/project", "/path/to/app-data"))?;
@@ -186,6 +193,7 @@ confine the processes that work in a task's folder.
 ## More
 
 - [Design](docs/design.md): guarantees, storage, recovery, and threats
+- [Benchmarks](benchmark/README.md): real conflicts, git's rename cases, power loss
 - [Contributing](AGENTS.md): rules for people and agents who change this code
 
 ## License

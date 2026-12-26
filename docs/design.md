@@ -28,7 +28,10 @@ lock.
   replaced. That version is then copied to `rescued/` and reported.
 - An edit made after a crash and before recovery is kept. Recovery takes the
   rest of the landing back around it, or finishes it if they do not collide.
-- After a power loss, the promises need a disk that honors flush requests.
+- After a power loss, the promises need a disk that honors flush requests. They
+  cover the project, the store and a new task folder. Files the task wrote since
+  and did not flush may be missing or empty, as with any program. `capture` would
+  take that for changes, so check a task's folder before going on after one.
 - On Windows a replaced file is absent for a moment between two renames.
 
 ## Storage
@@ -50,6 +53,11 @@ current user only.
     rescued/
   workspaces/<hash>/<id>/   task folders, unless `workspace_dir` is set
 ```
+
+git flushes its files but not the folders that hold them, so the library flushes
+the private repository before anything names a new snapshot. Locks that git leaves
+behind when interrupted are removed once the store's own lock shows that nobody
+uses them.
 
 Refs in the private repository keep snapshots alive: `refs/cs/<id>/…` until a
 changeset is discarded, `refs/history/<record>/…` until contents expire, and
@@ -80,7 +88,9 @@ markers in text files, and copies of the three versions in
 `.agent-changeset/conflicts/`. `resolve` refuses files that still have markers.
 
 When a folder was renamed on one side and files were added to it on the other,
-git's guess about where they belong is reported as a conflict, not applied.
+git's guess about where they belong is reported as a conflict, not applied. If git
+loses a file because of such a guess, which it can when a link replaced part of
+the folder, the merge is done again without guesses.
 
 ## Landing
 
@@ -162,5 +172,7 @@ must deny it. This library is not a sandbox.
 - `tests/conformance.rs`: corner cases and seeded random edits, whose results must
   equal `tests/conformance.txt` on every system, with and without git.
 
-Crash tests end programs, not the machine, and skip disk flushes for speed. Real
-power loss is not tested.
+Crash tests end programs, not the machine, and skip disk flushes for speed.
+[`benchmark/`](../benchmark/README.md) simulates power loss on Linux file systems,
+and runs merges that others collected. Power loss on macOS and Windows is not
+tested.

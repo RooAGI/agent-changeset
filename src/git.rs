@@ -16,6 +16,7 @@ use std::ffi::OsStr;
 use std::io::{self, BufRead, BufReader, BufWriter, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::time::Duration;
 
 const LINK: &str = "120000";
 const EXECUTABLE: &str = "100755";
@@ -160,6 +161,48 @@ impl Git {
         Git { exe: exe.to_path_buf(), dir: dir.to_path_buf() }
     }
 
+    /// Removes locks that a git process left behind when it was interrupted.
+    /// Only for the holder of the store's lock: then none are in use, unless a
+    /// git process has outlived the application that started it.
+    pub fn clear_locks(&self) -> Result<()> {
+        const LAST_WORDS: Duration = Duration::from_secs(2);
+        let what = || "clear old locks of the private repository".to_string();
+        let mut folders = vec![self.dir.join("refs")];
+        let mut locks = Vec::new();
+        for name in ["packed-refs.lock", "HEAD.lock", "config.lock", "gc.pid", "gc.pid.lock"] {
+            locks.push(self.dir.join(name));
+        }
+        while let Some(folder) = folders.pop() {
+            for entry in std::fs::read_dir(&folder).context(what)? {
+                let entry = entry.context(what)?;
+                if entry.file_type().context(what)?.is_dir() {
+                    folders.push(entry.path());
+                } else if entry.path().extension().is_some_and(|extension| extension == "lock") {
+                    locks.push(entry.path());
+                }
+            }
+        }
+        for lock in locks {
+            let age = || std::fs::symlink_metadata(&lock).ok()?.modified().ok()?.elapsed().ok();
+            // A process that is still there gets the time to finish.
+            while age().is_some_and(|age| age < LAST_WORDS) {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            match std::fs::remove_file(&lock) {
+                Err(e) if e.kind() != ErrorKind::NotFound => return Err(e).context(what),
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    /// git flushes the files it writes, but not the folders it puts them in.
+    pub fn flush(&self) -> Result<()> {
+        #[cfg(target_os = "linux")]
+        fsx::flush_tree(&self.dir, &self.dir).context(|| "flush the private repository".into())?;
+        Ok(())
+    }
+
     pub fn has(&self, oid: &str) -> bool {
         self.ok(["cat-file", "-e", oid], b"").is_ok()
     }
@@ -200,7 +243,16 @@ impl Git {
     pub fn open(exe: &Path, dir: &Path) -> Result<Git> {
         let git = Git { exe: exe.to_path_buf(), dir: dir.to_path_buf() };
         if !dir.join("HEAD").exists() {
-            git.ok(["init", "--quiet", "--template=", "--object-format=sha1"], b"")?;
+            // git does not flush what `init` writes. Under another name until it
+            // is on the disk, a power cut cannot leave half a repository.
+            let new = Git { exe: exe.to_path_buf(), dir: dir.with_extension("new") };
+            let what = || "create the private repository".to_string();
+            fsx::remove_tree(&new.dir).context(what)?;
+            new.ok(["init", "--quiet", "--template=", "--object-format=sha1"], b"")?;
+            fsx::flush_tree(&new.dir, &new.dir)
+                .and_then(|()| std::fs::rename(&new.dir, dir))
+                .and_then(|()| fsx::flush_tree(dir, dir.parent().unwrap_or(dir)))
+                .context(what)?;
         }
         // These outrank any .gitattributes in the project, so a file there
         // cannot choose how its neighbours are merged.
@@ -227,7 +279,6 @@ impl Git {
             "maintenance.auto=false",
             "merge.conflictStyle=merge",
             "merge.renames=true",
-            "merge.directoryRenames=conflict",
             "merge.renormalize=false",
             "commit.gpgSign=false",
             "i18n.commitEncoding=UTF-8",
@@ -382,7 +433,25 @@ impl Git {
     /// Merges two commits. Returns the merged tree, and the conflicts in it.
     /// `project` and `task` are ref names, which label conflict markers.
     pub fn merge(&self, project: &str, task: &str) -> Result<(String, Vec<ConflictedFile>)> {
+        // Where a folder was renamed and part of it replaced by a link, git can
+        // lose the link. It then lists a version without contents. Without its
+        // guesses about renamed folders it does not.
+        if let Some(merged) = self.merge_with("conflict", project, task)? {
+            return Ok(merged);
+        }
+        self.merge_with("false", project, task)?
+            .ok_or_else(|| failed("merge-tree", "git lost a file while merging"))
+    }
+
+    /// None if git lost a file.
+    fn merge_with(
+        &self,
+        directory_renames: &str,
+        project: &str,
+        task: &str,
+    ) -> Result<Option<(String, Vec<ConflictedFile>)>> {
         let mut command = self.command();
+        command.args(["-c", &format!("merge.directoryRenames={directory_renames}")]);
         command.args(["merge-tree", "--write-tree", "-z", "--messages", project, task]);
         let output = run(&self.exe, &mut command, b"")?;
         if !matches!(output.code, Some(0 | 1)) {
@@ -393,7 +462,7 @@ impl Git {
         let mut fields = out.split('\0');
         let tree = fields.next().filter(|tree| tree.len() >= 40).ok_or_else(bad)?.to_string();
         if output.code == Some(0) {
-            return Ok((tree, Vec::new()));
+            return Ok(Some((tree, Vec::new())));
         }
         let mut files: BTreeMap<String, ConflictedFile> = BTreeMap::new();
         let mut stages = Vec::new();
@@ -404,7 +473,8 @@ impl Git {
             let (info, path) = field.split_once('\t').ok_or_else(bad)?;
             let info: Vec<&str> = info.split(' ').collect();
             let [mode, oid, stage] = info[..] else { return Err(bad()) };
-            stages.push((path.to_string(), stage.to_string(), Blob::new(mode, oid)?));
+            let Some(blob) = Blob::new(mode, oid)? else { return Ok(None) };
+            stages.push((path.to_string(), stage.to_string(), Some(blob)));
         }
         let mut messages = Vec::new();
         while let Some(count) = fields.next().filter(|count| !count.is_empty()) {
@@ -412,7 +482,9 @@ impl Git {
             let paths: Vec<String> = fields.by_ref().take(count).map(String::from).collect();
             let kind = fields.next().ok_or_else(bad)?;
             fields.next().ok_or_else(bad)?;
-            if let Some(kind) = kind.strip_prefix("CONFLICT (").and_then(|kind| kind.strip_suffix(')')) {
+            // Some kinds have no space before the parenthesis.
+            let kind = kind.strip_prefix("CONFLICT").map(|kind| kind.trim_start_matches([' ', '(']).trim_end_matches(')'));
+            if let Some(kind) = kind {
                 messages.push((paths, kind.to_string()));
             }
         }
@@ -440,7 +512,7 @@ impl Git {
         if files.is_empty() {
             return Err(bad());
         }
-        Ok((tree, files.into_values().collect()))
+        Ok(Some((tree, files.into_values().collect())))
     }
 
     pub fn blobs(&self) -> Result<BlobReader> {

@@ -183,6 +183,12 @@ impl Lander {
                 }
             }
             if !now.same(&plan.before) {
+                if plan.before == FileState::Absent && !root.lists(&plan.path) {
+                    return Err(Error::InvalidPath {
+                        path: plan.path.clone(),
+                        reason: "this system cannot hold it beside a file whose name differs only in letter case or accents",
+                    });
+                }
                 changed.push(plan.path.clone());
             }
         }
@@ -224,6 +230,8 @@ impl Lander {
         let stopped = match swap.forward() {
             Ok(None) => {
                 let rescued = self.rescue(&swap, &journal.id, false)?;
+                // Windows does not delete a folder that is open.
+                drop(swap);
                 journal.phase = Phase::Applied;
                 self.save(&journal)?;
                 self.finish(root, &journal, false, save_state)?;
@@ -233,6 +241,7 @@ impl Lander {
             Err(Error::Stopped) => return Err(Error::Stopped),
             Err(error) => Err(error),
         };
+        drop(swap);
         let mut changed = self.revert(root, &mut journal, false)?;
         changed.paths.push(stopped?);
         Ok(Applied::Changed(changed))
@@ -245,6 +254,7 @@ impl Lander {
         let swap = Swap { root, stage, ops: &journal.ops, new_folders: &journal.new_folders };
         let kept = swap.backward()?;
         let rescued = self.rescue(&swap, &journal.id, true)?;
+        drop(swap);
         if recovering {
             self.record_taken_back(journal)?;
         }
@@ -327,6 +337,10 @@ impl Lander {
             }
             rescued.push(copy);
         }
+        if !rescued.is_empty() {
+            let what = || "flush the saved copies".to_string();
+            fsx::flush_tree(&self.rescued.join(id), &self.rescued).context(what)?;
+        }
         Ok(rescued)
     }
 
@@ -387,6 +401,7 @@ impl Lander {
                     match swap.forward() {
                         Ok(None) => {
                             recovery.changed.rescued = self.rescue(&swap, &journal.id, false)?;
+                            drop(swap);
                             recovery.direction = Direction::Finished;
                             journal.phase = Phase::Applied;
                             self.save(&journal)?;
@@ -398,6 +413,7 @@ impl Lander {
                         Err(_) => {}
                     }
                 }
+                drop(swap);
                 recovery.changed = self.revert(&root, &mut journal, true)?;
                 recovery.changed.paths = blocked;
             }
@@ -555,6 +571,7 @@ impl Swap<'_> {
             folders.insert(path::parent(&op.path));
         }
         failpoint::hit()?;
+        folders.extend(self.new_folders.iter().map(|folder| path::parent(folder)));
         for folder in folders {
             self.root.sync_dir(folder);
         }

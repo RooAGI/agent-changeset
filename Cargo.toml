@@ -1,5 +1,5 @@
 [workspace]
-members = [".", "bindings/node"]
+members = [".", "bindings/node", "benchmark/runner"]
 default-members = ["."]
 resolver = "2"
 
@@ -14,7 +14,7 @@ repository = "https://github.com/RooAGI/agent-changeset"
 readme = "README.md"
 keywords = ["agents", "merge", "worktree", "isolation", "changeset"]
 categories = ["development-tools", "filesystem"]
-exclude = ["bindings/**", ".github/**"]
+exclude = ["benchmark/**", "bindings/**", ".github/**"]
 
 [features]
 default = ["telemetry"]

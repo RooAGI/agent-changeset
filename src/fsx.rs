@@ -176,6 +176,13 @@ impl Root {
         }
     }
 
+    /// Whether a file is there under exactly this name.
+    pub fn lists(&self, path: &str) -> bool {
+        let Ok(Parent::Found(dir, name)) = self.parent(path) else { return false };
+        let Ok(mut entries) = dir.entries() else { return false };
+        entries.any(|entry| entry.is_ok_and(|entry| entry.file_name() == name))
+    }
+
     pub fn sync_dir(&self, folder: Option<&str>) {
         let dir = match folder {
             None => self.dir.try_clone().ok(),
@@ -326,6 +333,58 @@ pub(crate) const FLUSH: bool = !cfg!(feature = "failpoints");
 
 pub(crate) fn sync_file(file: &File) -> io::Result<()> {
     if FLUSH { file.sync_all() } else { Ok(()) }
+}
+
+/// Waits until everything in a folder, and the way to it from the folder
+/// `above`, is on the disk. For files other programs wrote, or many at once.
+pub(crate) fn flush_tree(path: &Path, above: &Path) -> io::Result<()> {
+    if !FLUSH {
+        return Ok(());
+    }
+    // Flushes the whole file system, in far less time than file by file.
+    #[cfg(target_os = "linux")]
+    rustix::fs::syncfs(std::fs::File::open(path)?)?;
+    #[cfg(not(target_os = "linux"))]
+    flush_each(path)?;
+    let mut folder = path;
+    loop {
+        if let Ok(dir) = Dir::open_ambient_dir(folder, ambient_authority()) {
+            sync_dir(&dir);
+        }
+        match folder.parent() {
+            Some(parent) if folder != above => folder = parent,
+            _ => break,
+        }
+    }
+    // On macOS only this empties the disk's own cache, for all of the above.
+    #[cfg(target_vendor = "apple")]
+    std::fs::File::open(path)?.sync_all()?;
+    Ok(())
+}
+
+#[cfg(not(target_os = "linux"))]
+fn flush_each(folder: &Path) -> io::Result<()> {
+    for entry in std::fs::read_dir(folder)? {
+        let entry = entry?;
+        let kind = entry.file_type()?;
+        if kind.is_dir() {
+            flush_each(&entry.path())?;
+        } else if kind.is_file() {
+            #[cfg(unix)]
+            rustix::fs::fsync(std::fs::File::open(entry.path())?)?;
+            // Windows flushes only files that are open for writing. It refuses
+            // that for read-only ones, which git's objects are.
+            #[cfg(not(unix))]
+            match std::fs::File::options().write(true).open(entry.path()) {
+                Ok(file) => file.sync_all()?,
+                Err(e) if e.kind() == ErrorKind::PermissionDenied => {}
+                Err(e) => return Err(e),
+            }
+        }
+    }
+    #[cfg(unix)]
+    rustix::fs::fsync(std::fs::File::open(folder)?)?;
+    Ok(())
 }
 
 pub(crate) fn sync_dir(dir: &Dir) {

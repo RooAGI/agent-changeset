@@ -177,6 +177,38 @@ fn a_merge_goes_stale_when_the_task_changes_again() {
     assert!(matches!(task.land(&merged, LandOptions::default()), Err(Error::StaleMerge)));
 }
 
+fn move_file(root: &std::path::Path, from: &str, to: &str) {
+    fs::create_dir_all(root.join(to).parent().unwrap()).unwrap();
+    fs::rename(root.join(from), root.join(to)).unwrap();
+}
+
+/// Found by the rename benchmark: git writes these kinds without a space.
+#[test]
+fn reports_folder_renames_that_git_cannot_follow() {
+    let fixture = Fixture::new(&[("old/1", "one\n"), ("old/2", "two\n"), ("p/1", "p1\n"), ("q/1", "q1\n")]);
+    let project = &fixture.project;
+    let store = fixture.store();
+    let split = store.begin("split").unwrap();
+    let collide = store.begin("collide").unwrap();
+    move_file(split.root(), "old/1", "left/1");
+    move_file(split.root(), "old/2", "right/2");
+    move_file(collide.root(), "p/1", "all/p1");
+    move_file(collide.root(), "q/1", "all/q1");
+    write(project, "old/new", "new\n");
+    write(project, "p/same", "from p\n");
+    write(project, "q/same", "from q\n");
+    for (task, kind) in [(split, "directory rename unclear split"), (collide, "directory rename collision")] {
+        let Merge::Conflicts(conflicts) = task.merge().unwrap() else { panic!("{kind} is not reported") };
+        assert!(conflicts.iter().any(|conflict| conflict.kinds.iter().any(|found| found == kind)), "{conflicts:?}");
+        for (path, text) in [("old/new", "new\n"), ("p/same", "from p\n"), ("q/same", "from q\n")] {
+            assert_eq!(read(task.root(), path), text);
+        }
+        let paths: Vec<String> = conflicts.into_iter().map(|conflict| conflict.path).collect();
+        assert!(task.resolve(&paths).unwrap().is_empty());
+        clean(task.merge().unwrap());
+    }
+}
+
 #[test]
 fn undo_takes_back_a_landing_and_can_land_again() {
     let fixture = Fixture::new(&[("a.txt", "a\n"), ("d/b.txt", "b\n")]);
@@ -355,6 +387,31 @@ fn work_survives_reopening_the_store() {
     assert_eq!(read(&fixture.project, "a.txt"), "b\n");
 }
 
+/// Found by the power loss benchmark.
+#[test]
+fn locks_left_by_an_interrupted_git_do_not_stay() {
+    let fixture = Fixture::new(&[("a.txt", "a\n")]);
+    let store = fixture.store();
+    let task = store.begin("t").unwrap();
+    write(task.root(), "a.txt", "b\n");
+    let data = fixture.options().data_dir.join("projects");
+    let folder = fs::read_dir(data).unwrap().next().unwrap().unwrap().path();
+    let leave_locks = || {
+        for lock in ["refs/cs/t/import.lock", "refs/seen/project.lock", "packed-refs.lock"] {
+            write(&folder.join("objects.git"), lock, "");
+        }
+    };
+    // As after a power cut.
+    leave_locks();
+    let task = fixture.store().get("t").unwrap();
+    let merged = clean(task.merge().unwrap());
+    // As after another process with the same store was killed.
+    leave_locks();
+    write(&folder, "lock", "x");
+    landed(task.land(&merged, LandOptions::default()).unwrap());
+    assert!(!folder.join("objects.git/packed-refs.lock").exists());
+}
+
 #[test]
 fn a_deleted_task_folder_is_an_error_not_a_deletion() {
     let fixture = Fixture::new(&[("a.txt", "a\n")]);
@@ -475,6 +532,23 @@ mod unix {
     }
 
     #[test]
+    fn says_so_when_names_differ_only_in_case() {
+        let fixture = Fixture::new(&[("Name.txt", "one\n")]);
+        let store = fixture.store();
+        let task = store.begin("t").unwrap();
+        write(task.root(), "Name.txt", "edited\n");
+        fs::remove_file(fixture.project.join("Name.txt")).unwrap();
+        write(&fixture.project, "name.txt", "something else entirely\n");
+        let folds_case = fixture.project.join("NAME.TXT").exists();
+        match task.merge() {
+            Ok(Merge::Conflicts(_)) => assert!(!folds_case),
+            Err(Error::InvalidPath { path, .. }) => assert!(folds_case && path == "name.txt"),
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(read(task.root(), "Name.txt"), "edited\n");
+    }
+
+    #[test]
     fn a_link_in_the_task_folder_never_leads_a_landing_outside() {
         let fixture = Fixture::new(&[("d/a.txt", "a")]);
         let outside = fixture.temp.path().join("outside");
@@ -498,6 +572,22 @@ mod unix {
         let loose = LandOptions { allow_unrelated_changes: true, ..Default::default() };
         assert!(matches!(task.land(&merged, loose).unwrap(), Landing::ProjectChanged(_)));
         assert_eq!(read(&outside, "a.txt"), "private");
+    }
+
+    /// Found by the rename benchmark: git's own merge loses the link here.
+    #[test]
+    fn keeps_a_link_that_replaced_part_of_a_renamed_folder() {
+        let fixture = Fixture::new(&[("dir/sub/file", "text\n"), ("target", "t\n")]);
+        let store = fixture.store();
+        let task = store.begin("t").unwrap();
+        fs::rename(task.root().join("dir"), task.root().join("renamed")).unwrap();
+        fs::remove_dir_all(fixture.project.join("dir/sub")).unwrap();
+        symlink("../target", fixture.project.join("dir/sub")).unwrap();
+        let Merge::Conflicts(conflicts) = task.merge().unwrap() else { panic!("a conflict is expected") };
+        assert!(!conflicts.is_empty());
+        let links = tree(task.root()).into_values().filter(|text| text == "-> ../target").count();
+        assert!(links >= 1, "the link is lost: {:#?}", tree(task.root()));
+        assert_eq!(read(task.root(), "renamed/sub/file"), "text\n");
     }
 
     #[test]

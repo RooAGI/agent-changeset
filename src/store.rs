@@ -238,8 +238,15 @@ pub struct Changeset {
     root: PathBuf,
 }
 
-/// Held while the store or a project is changed.
-struct Guard(#[allow(dead_code)] File);
+/// Held while the store or a project is changed. The file has a byte in it in
+/// the meantime, so that the next one can tell if a holder died.
+struct Guard(File);
+
+impl Drop for Guard {
+    fn drop(&mut self) {
+        let _ = self.0.set_len(0);
+    }
+}
 
 fn private_dir(path: &Path) -> Result<()> {
     std::fs::create_dir_all(path).context(|| format!("create {}", path.display()))?;
@@ -345,14 +352,20 @@ impl Store {
         for path in [&folder, &changesets, &history::folder(&folder), &lander.journals, &lander.rescued, &workspaces] {
             private_dir(path)?;
         }
-        let guard = Guard::take(&folder)?;
+        let (guard, _) = Guard::take(&folder)?;
         if !check_format(&folder)? {
+            let what = || "create the store".to_string();
+            let above = |path: &Path| path.parent().map_or(path.to_path_buf(), Path::to_path_buf);
+            fsx::flush_tree(&workspaces, &above(&workspaces)).context(what)?;
+            fsx::flush_tree(&folder, &above(&data)).context(what)?;
             std::fs::write(folder.join("project"), root.as_os_str().as_encoded_bytes())
                 .and_then(|()| fsx::write_durable(&folder.join("format"), FORMAT.as_bytes()))
                 .context(|| "create the store".into())?;
         }
         lander.log.create()?;
         let git = Git::open(&git_exe, &folder.join(history::OBJECTS))?;
+        // After a power cut there may be no other sign of an interruption.
+        git.clear_locks()?;
         let store = Store {
             inner: Arc::new(Inner {
                 options, git_exe, root, folder, changesets, workspaces, lander, git,
@@ -526,7 +539,8 @@ fn can_undo(state: &ChangesetState) -> bool {
 }
 
 impl Guard {
-    fn take(folder: &Path) -> Result<Guard> {
+    /// Also says whether the last holder died before it was done.
+    fn take(folder: &Path) -> Result<(Guard, bool)> {
         let what = || "lock the store".to_string();
         let file = File::options()
             .read(true)
@@ -536,18 +550,25 @@ impl Guard {
             .open(folder.join("lock"))
             .context(what)?;
         file.lock().context(what)?;
-        Ok(Guard(file))
+        let died = file.metadata().context(what)?.len() > 0;
+        file.set_len(1).context(what)?;
+        Ok((Guard(file), died))
     }
 }
 
 impl Inner {
     fn lock(&self) -> Result<Guard> {
-        let guard = Guard::take(&self.folder)?;
+        let (guard, died) = Guard::take(&self.folder)?;
+        if died {
+            self.git.clear_locks()?;
+        }
         self.recover()?;
         Ok(guard)
     }
 
     fn save(&self, state: &ChangesetState) -> Result<()> {
+        // It names commits, which must not be missing when it is read again.
+        self.git.flush()?;
         state::save(&self.changesets, state)
     }
 
@@ -642,6 +663,7 @@ impl Inner {
             return Ok(Landing::Landed(Landed { changes, rescued: Vec::new() }));
         }
         let record = self.record_edit(&root, &plans, actor)?;
+        self.git.flush()?;
         let id = record.id.clone();
         let result = self.lander.apply(&root, plans, None, None, Some(record), &|_| Ok(()));
         self.settle(&id, &result);
@@ -802,7 +824,9 @@ impl Inner {
         if state::path(&self.changesets, id).exists() {
             return Err(Error::Exists(id.to_string()));
         }
-        std::fs::create_dir_all(&folder).context(|| format!("create {}", folder.display()))?;
+        std::fs::create_dir_all(&folder)
+            .and_then(|()| fsx::flush_tree(&folder, &self.changesets))
+            .context(|| format!("create {}", folder.display()))?;
         let project = self.project()?;
         let repo = self.user_repo()?;
         let mut state = ChangesetState {
@@ -871,6 +895,9 @@ impl Inner {
         for path in included {
             fsx::copy_entry(project, &path, &task).context(|| copying(&path))?;
         }
+        // Files a power cut emptied would look like changes made by the task.
+        let parent = self.workspaces.parent().unwrap_or(&self.workspaces);
+        fsx::flush_tree(&state.root, parent).context(|| "flush the task folder".into())?;
         state.base = base.clone();
         state.task = base;
         state.status = Status::Open;
@@ -978,6 +1005,7 @@ impl Inner {
         if let Some(record) = &record {
             history::pin(&self.git, self.options.history, &record.id, from, to)?;
         }
+        self.git.flush()?;
         let id = record.as_ref().map(|record| record.id.clone());
         let plans = differences
             .into_iter()

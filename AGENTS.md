@@ -10,6 +10,9 @@ Rules for people and agents who change this code.
 - **Treat task files as untrusted.** Reach them only through `fsx::Root`, never
   by joining paths. Never let git open a project or task folder's files.
 - **All git commands** go through `src/git.rs`.
+- **Changes to storage or flushing** need `benchmark/powerloss.py`; crash tests
+  cannot see a missing flush.
+- **Never commit benchmark data.** It is under other licenses.
 - **Same results everywhere.** If `tests/conformance.txt` changes, explain why.
 - **Telemetry** must not contain paths, labels, messages or contents.
 - Update `docs/design.md` when a guarantee or the storage layout changes.
@@ -19,5 +22,6 @@ Rules for people and agents who change this code.
 cargo test                          # quick
 cargo test --all-features           # with crash tests; takes several minutes
 cargo clippy --workspace --all-targets --all-features
+python3 benchmark/run.py renames    # see benchmark/README.md for the others
 cd bindings/node && node build.mjs --debug && npm test
 ```

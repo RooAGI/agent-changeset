@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="112" viewBox="0 0 360 112" role="img" aria-labelledby="logo-title logo-desc">
+  <title id="logo-title">RooAGI Agent Changeset</title>
+  <desc id="logo-desc">A project folder in which one snapshot splits into three isolated changesets that merge into one landed result.</desc>
+
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M10 27c0-5 4-9 9-9h20c2.6 0 5 1.1 6.7 3l6.3 7h41c5 0 9 4 9 9v51c0 5-4 9-9 9H19c-5 0-9-4-9-9V27Z"
+      stroke="#cdd6f4" stroke-width="5"/>
+    <path d="M27 62C38 62 36 44 50 44h12c14 0 12 18 23 18M27 62h58M27 62c11 0 9 18 23 18h12c14 0 12-18 23-18"
+      stroke="#9399b2" stroke-width="3"/>
+    <circle cx="27" cy="62" r="6.5" fill="#89dceb" stroke="#1e1e2e" stroke-width="2.5"/>
+    <rect x="49" y="37" width="14" height="14" rx="3" fill="#89dceb" stroke="#1e1e2e" stroke-width="2.5"/>
+    <rect x="49" y="55" width="14" height="14" rx="3" fill="#f9e2af" stroke="#1e1e2e" stroke-width="2.5"/>
+    <rect x="49" y="73" width="14" height="14" rx="3" fill="#cba6f7" stroke="#1e1e2e" stroke-width="2.5"/>
+    <circle cx="84" cy="62" r="10" fill="#a6e3a1" stroke="#1e1e2e" stroke-width="2.5"/>
+    <path d="m79.5 62.3 3.2 3.2 5.8-6.5" stroke="#1e1e2e" stroke-width="2.8"/>
+  </g>
+
+  <text x="122" y="53" fill="#cdd6f4" font-family="Inter, ui-sans-serif, system-ui, -apple-system, sans-serif"
+    font-size="24" font-weight="700" letter-spacing="-0.5">RooAGI</text>
+  <text x="122" y="80" fill="#a6adc8" font-family="Inter, ui-sans-serif, system-ui, -apple-system, sans-serif"
+    font-size="20" font-weight="500" letter-spacing="0.1">Agent Changeset</text>
+</svg>

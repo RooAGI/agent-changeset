@@ -1,0 +1,348 @@
+== cases
+no changes
+  1 files 85b77d5bc6d3b66d
+empty project
+  1 files 43c5b9d15ebdd5a9
+  Added "a"
+all files deleted
+  0 files e3b0c44298fc1c14
+  Deleted "d/a"
+only the project changed
+  2 files 2adba60ef633c0d2
+different files
+  3 files 56bbcf2cfd047eed
+  Added "t"
+distant lines of one file
+  1 files 3e465108dfbeaca7
+  Modified "a"
+adjacent lines
+  conflict "a": contents with markers
+  1 files eb291b136839c248
+  Modified "a"
+same line
+  conflict "a": contents with markers
+  1 files dac62e00223bc660
+  Modified "a"
+same change on both sides
+  1 files 587ece11fb43efb8
+both add the same file
+  1 files faba2a47b1ed45c9
+both add different files
+  conflict "n": contents with markers
+  1 files 0a2b9d152ab1c3d4
+  Modified "n"
+both delete
+  0 files e3b0c44298fc1c14
+task deletes, project edits
+  conflict "a": modify/delete
+  1 files 6e818fdb98f8b2e1
+task edits, project deletes
+  conflict "a": modify/delete
+  1 files 6af0b2586a18afbb
+  Added "a"
+task renames, project edits
+  1 files 2aa960a5a4b16d77
+  Deleted "a"
+  Added "b"
+task edits, project renames
+  1 files 84ca90f551a9a62e
+  Modified "b"
+both rename the same way
+  1 files 465a6f791785073b
+both rename differently
+  conflict "a": rename/rename
+  conflict "p": rename/rename
+  conflict "t": rename/rename
+  2 files 38c9077b2a04eda0
+  Added "t"
+two files renamed to one name
+  conflict "c": contents with markers
+  1 files 71ccba9edbbc694b
+  Deleted "a"
+  Modified "c"
+folder renamed, file added to it
+  conflict "d/new": directory rename suggested
+  conflict "e/new": directory rename suggested
+  3 files d4472bdbbaf34c18
+  Deleted "d/a"
+  Deleted "d/b"
+  Deleted "d/new"
+  Added "e/a"
+  Added "e/b"
+  Added "e/new"
+names swapped
+  2 files 77adcbdcd639728f
+  Modified "a"
+  Modified "b"
+file becomes folder
+  1 files c13e952c3df0b2cc
+  Deleted "a"
+  Added "a/in"
+folder becomes file
+  1 files fa02533ade1465a0
+  Added "d"
+  Deleted "d/a"
+  Deleted "d/e/b"
+file against folder
+  conflict "n": file/directory
+  conflict "n~cs_ID_task": file/directory
+  2 files e535e35e8065e238
+  Added "n~cs_ID_task"
+empty file filled and emptied
+  2 files 51dd6421c3b354ed
+  Modified "e"
+  Modified "f"
+no newline at the end
+  conflict "a": contents with markers
+  1 files 1f09f896cfb48a09
+  Modified "a"
+CRLF lines
+  1 files d6732b28993be9fa
+  Modified "a"
+line endings changed by one side
+  conflict "a": contents with markers
+  1 files 7c8e03a835164cfa
+  Modified "a"
+binary changed by one side
+  1 files d391f27d808fa8e2
+  Modified "b"
+binary changed by both
+  conflict "b": binary, contents
+  1 files ddf0f597856da48a
+text that is not UTF-8
+  1 files 77936e69c9dfe6b7
+  Modified "l"
+byte order mark
+  1 files 16436715a655d847
+  Modified "a"
+text that looks like markers
+  1 files 4d05b94187f9f8cf
+  Modified "m"
+one very long line
+  1 files 8b636f548ebad1a4
+  Modified "a"
+a large file
+  3 files be984316c83f5090
+  Added "big2"
+unusual names
+  9 files e49738b7e344581b
+  Modified " lead"
+  Modified "!bang"
+  Modified "#hash"
+  Modified "%41"
+  Modified "-dash"
+  Modified "[a-z]"
+  Modified "it's $HOME `x`"
+  Modified "é/ü/日本語.txt"
+  Modified "👩‍👩‍👧.txt"
+a decomposed accent
+  1 files 8de1147d3e3d8c4a
+  Modified "café.txt"
+deep folders and a long name
+  2 files 20b4e62258728f42
+  Added "a/b/c/d/e/f/g/h/i/j/k/l/m/n/o/p"
+  Added "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn"
+many files in one folder
+  300 files acb122d6aafce3df
+ignore rules change
+  4 files 575532231ca62df1
+  Modified ".gitignore"
+  Added "x.tmp"
+nested and negated ignore rules
+  5 files 86e223ce61e5eabc
+  Added "d/keep"
+  Added "s/see.log"
+  Added "s/top"
+ignored folder next to files
+  2 files 07f2075c538a1268
+  Added "s/outer"
+a dot file and a trailing dot folder
+  2 files c6e32b3c26c1db16
+  Added ".d/x"
+  Added ".hidden"
+
+== random
+random 0
+  2 files 8bdbe77527abfefe
+  Added "a"
+random 1
+  conflict "x/y/3": contents with markers
+  6 files 5635e3fab67f4ed3
+  Modified "x/y/3"
+random 2
+  conflict "x/1": contents with markers
+  9 files 14e662d5d10579ca
+  Modified "b"
+  Modified "x/1"
+  Added "x/2"
+  Added "z/1"
+random 3
+  conflict "é": contents with markers
+  9 files d60e07c040dc693b
+  Modified "a"
+  Modified "x/y/3"
+  Modified "é"
+random 4
+  8 files dfbd5304c5e4ebac
+  Deleted "w"
+  Modified "x/2"
+  Modified "z/1"
+random 5
+  9 files 68e85d3dc671616a
+  Added "w"
+  Modified "x/1"
+random 6
+  8 files ae0fed96ff4deb72
+  Modified "a"
+  Modified "x/2"
+  Modified "z/1"
+random 7
+  8 files 3fa6ee0f9134eb8d
+  Modified "x/1"
+  Modified "z/2"
+random 8
+  conflict "é": contents with markers
+  9 files e4dac3f0c3070dba
+random 9
+  9 files 290e1c01e3e87061
+  Modified "z/2"
+random 10
+  9 files aabe37bc90a4952d
+  Modified "b"
+  Modified "x/2"
+  Modified "z/1"
+random 11
+  8 files 0636be29cdb6c1b9
+  Modified "x/1"
+  Modified "x/y/3"
+random 12
+  conflict "x/2": contents with markers
+  7 files 9a7959a706525447
+  Modified "x/2"
+  Modified "z/1"
+  Deleted "é"
+random 13
+  conflict "z/1": modify/delete
+  8 files 00509fdccd15cf3a
+  Modified "a"
+  Modified "b"
+  Deleted "x/2"
+  Added "z/1"
+  Modified "z/2"
+random 14
+  8 files 6826933be738c0d3
+  Modified "x/1"
+  Modified "x/y/3"
+random 15
+  8 files 455091336cca34cd
+  Modified "z/2"
+random 16
+  9 files 92177866844d3bd9
+  Modified "c d"
+  Modified "z/2"
+random 17
+  10 files f78bce7a27f1d271
+  Modified "w"
+  Added "x/2"
+  Modified "z/1"
+  Modified "é"
+random 18
+  conflict "c d": modify/delete
+  10 files a9fc1ec6e9cf7fe6
+  Added "c d"
+  Modified "é"
+random 19
+  8 files 4ee05532b1f8cba7
+  Modified "x/2"
+  Modified "x/y/3"
+  Deleted "é"
+random 20
+  conflict "x/y/3": modify/delete
+  9 files ffa243b4f82d0c6f
+  Modified "b"
+  Modified "w"
+  Modified "z/2"
+random 21
+  9 files 513480a0f4fc6319
+  Deleted "b"
+  Modified "x/1"
+  Modified "x/2"
+random 22
+  8 files 403346d4b7fb149f
+  Modified "a"
+  Deleted "x/y/3"
+random 23
+  9 files 999c83a79a2ae0ba
+  Modified "w"
+random 24
+  conflict "x/2": modify/delete
+  9 files 35b0bd3f517628c7
+  Modified "w"
+  Modified "z/2"
+random 25
+  9 files c95e4af756cacdc2
+  Modified "b"
+  Added "x/y/3"
+  Modified "z/1"
+random 26
+  7 files 3a1283caed40d4ab
+  Modified "x/2"
+  Modified "z/1"
+  Deleted "z/2"
+random 27
+  8 files a842085a60a446ae
+  Modified "x/y/3"
+random 28
+  9 files 058458f5fd5d92f6
+  Modified "a"
+  Modified "w"
+  Modified "z/1"
+random 29
+  conflict "c d": modify/delete
+  7 files d47c3a1d39b08ed2
+  Deleted "w"
+  Deleted "x/2"
+random 30
+  7 files 8af3008e6c3a94eb
+  Added "x/2"
+random 31
+  8 files f991de077a238440
+  Deleted "b"
+  Modified "c d"
+  Added "x/1"
+random 32
+  8 files 5c64020b60cbbc37
+  Modified "w"
+  Modified "x/2"
+random 33
+  9 files 7678e07ae02cba0a
+  Modified "x/1"
+  Modified "x/2"
+random 34
+  10 files d9b7baa678768574
+  Modified "x/1"
+random 35
+  8 files fd252a60250a754b
+  Modified "a"
+  Modified "x/y/3"
+  Modified "z/2"
+random 36
+  9 files 4fb3c22000ad1672
+  Added "c d"
+random 37
+  conflict "a": contents with markers
+  9 files 6e7acf399b8f356a
+  Modified "a"
+  Deleted "w"
+  Added "x/1"
+  Modified "x/y/3"
+random 38
+  conflict "é": contents with markers
+  8 files 7d98a05926c07823
+  Modified "c d"
+  Modified "x/1"
+  Modified "z/2"
+  Modified "é"
+random 39
+  9 files d342a7d3e0c8c153
+  Modified "é"

@@ -10,13 +10,13 @@
 **Let several agents change the same project at once, then merge their work and
 land it safely.**
 
-> **Status: design stage.** There is no code to install yet. This README
-> describes what we are building, and details may change.
+> **Status: early.** The library works and is tested, but it is not published
+> yet, no application uses it yet, and its API may still change.
 
 When agents share one project folder, they see each other's half-finished
 edits, and their builds and tests run against a mixture of everyone's work.
 Agent Changeset is the layer your application calls to give each task its own
-copy of the project and bring the finished changes back. It will:
+copy of the project and bring the finished changes back. It can:
 
 - **isolate:** each task works in its own folder, starting from the project as
   it is now, including uncommitted changes;
@@ -26,10 +26,11 @@ copy of the project and bring the finished changes back. It will:
   resolve, never silently overwritten;
 - **land safely:** results are written to the project through a journal, so an
   interrupted landing can be finished after a crash;
-- **undo:** a landed changeset can be reversed while its files are unchanged.
+- **undo:** a landed changeset can be reversed while its files are unchanged;
+- **remember:** you can ask later which files changed, by which agent, and when.
 
-It is designed for projects **with or without git**, on macOS, Linux, and
-Windows.
+It works for projects **with or without git**, and is built for macOS, Linux,
+and Windows. It needs git 2.38 or newer on the machine.
 
 ## How it works
 
@@ -52,26 +53,79 @@ your project ────┼─ task B's folder ─ edits ─┼──── mer
 A **changeset** is the unit that moves through these steps. The task's folder is
 only where its changes are made.
 
-## Planned API
+## Use
 
-The core will be a Rust library with a Node.js binding. This sketch shows the
-intended shape; it does not run yet.
+The core is a Rust library, with a Node.js binding in
+[`bindings/node`](bindings/node).
 
 ```rust
-let store = Store::open(options)?;
+let store = Store::open(StoreOptions::new("/path/to/project", "/path/to/app-data"))?;
 
-let mut changeset = store.begin("task-42")?;
-run_agent(changeset.root())?;          // your code
-changeset.capture()?;
+let changeset = store.begin_as("task-42", Actor::new("writer").label("run", "7"))?;
+run_agent(changeset.root())?;                    // your code
 
 match changeset.merge()? {
-    Merge::Clean(result) => {
-        run_checks(result.root())?;    // your code
-        changeset.land(result)?;       // landed, or the project changed
+    Merge::Clean(merged) => {
+        run_checks(changeset.root())?;           // your code; the folder holds the merged files
+        match changeset.land(&merged, LandOptions::default())? {
+            Landing::Landed(landed) => report(landed),
+            Landing::ProjectChanged(_) => { /* merge again */ }
+            Landing::NeedsApproval(changes) => { /* CI, hooks, agent settings: ask a person */ }
+        }
     }
-    Merge::Conflicts(conflicts) => resolve(conflicts)?,
+    Merge::Conflicts(conflicts) => { /* fix them in the folder, call resolve, merge again */ }
 }
 ```
+
+```js
+import { Store } from '@rooagi/agent-changeset'
+
+const store = await Store.open({ projectRoot, dataDir })
+const changeset = await store.begin('task-42', { agent: 'writer', labels: { run: '7' } })
+const merged = await changeset.merge()
+if (merged.outcome === 'clean') await changeset.land(merged)
+```
+
+`StoreOptions` can be read from a JSON file. The library is configured only
+through it, never through environment variables:
+
+```json
+{
+  "projectRoot": "/path/to/project",
+  "dataDir": "/path/to/app-data",
+  "exclude": ["*.iso"],
+  "include": [".env"],
+  "limits": { "maxFiles": 200000 },
+  "history": { "keepContentsDays": 30 },
+  "telemetry": { "endpoint": "http://localhost:4318" }
+}
+```
+
+## Who changed what
+
+Every landing, undo and direct edit is recorded with its time and the agent your
+application named. Changes made without the library are recorded as `outside`,
+without an author, when the project is next read.
+
+```console
+$ agent-changeset history --config changeset.json --path src/ --since 7d
+2026-12-26T09:14:03Z  writer  landed  task task-42  run=7
+  record 1884c0a2f1b3e700-5d1c-3
+  M src/lib.rs
+
+$ agent-changeset diff --config changeset.json 1884c0a2f1b3e700-5d1c-3 src/lib.rs
+```
+
+The command only reads, and `--json` prints records for other programs. The same
+queries are `store.history(...)` in Rust and Node.js. Names are recorded as
+given; the library cannot check them.
+
+Diffs work for 30 days unless configured otherwise; the records stay. Files that
+snapshots leave out, such as `.env`, are listed but their contents are not kept.
+
+With `telemetry` set, each operation is also reported to an OpenTelemetry
+collector: its name, changeset, agent, duration, outcome, and number of files.
+Paths, labels, and file contents are never sent.
 
 ## Projects with and without git
 
@@ -80,10 +134,14 @@ project does not have to be a git repository.
 
 | | Git project | Any other folder |
 | --- | --- | --- |
-| **Snapshots are kept in** | the project's own repository, under hidden refs | a private repository outside the project |
+| **Snapshots are kept in** | a private repository outside the project | the same |
 | **Task folder** | a git worktree | a plain folder |
-| **Added to the project folder** | data inside `.git` | nothing |
+| **Added to the project folder** | a worktree entry in `.git` for each task | nothing |
 | **Your branch, staged changes, and history** | not changed | not applicable |
+
+While a changeset lands, a folder named `.agent-changeset` holds the new and old
+versions; it is removed at the end. Projects with submodules or other
+repositories inside them are not supported yet, and are refused.
 
 Snapshots are copies of your files, kept on your machine. Applications that use
 this library should tell people that these copies exist and let them delete
@@ -108,13 +166,16 @@ When these conflict, the higher one wins:
 - Another program could save a file in the instant between the final check and
   the write. The previous version is kept to limit the damage, but this cannot
   be prevented completely.
+- Windows cannot swap two files in one step, so a file being replaced is missing
+  for a moment. A crash at that point is repaired when the store is next opened.
+- Extended attributes and access lists of replaced files are not kept.
 - Images, Office documents, and other binary files cannot be merged. If both
   sides changed one, it is reported as a conflict.
 
 ## What it does not do
 
-Agent Changeset does not run agents, commands, or tests. It does not ask for
-approval, schedule work, commit to your branch, or push to a remote. Your
+Agent Changeset does not run agents, commands, or tests. It reports changes that
+need approval but does not ask for it. It does not schedule work, commit to your branch, or push to a remote. Your
 application decides when to merge and land.
 
 It is not a sandbox either: a separate folder does not stop a process from
@@ -122,14 +183,10 @@ reading or writing elsewhere. Use
 [Agent Supervisor](https://github.com/RooAGI/agent-supervisor) to run and
 confine the processes that work in a task's folder.
 
-## Roadmap
+## More
 
-- [ ] Design document: guarantees, threat model, on-disk format, and recovery
-- [ ] Landing, undo, and crash recovery
-- [ ] Snapshot, capture, and merge for folders without git
-- [ ] Git projects, using worktrees
-- [ ] Copy-on-write task folders and selected ignored files
-- [ ] Node.js binding
+- [Design](docs/design.md): guarantees, storage, recovery, and threats
+- [Contributing](AGENTS.md): rules for people and agents who change this code
 
 ## License
 

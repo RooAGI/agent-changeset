@@ -1,0 +1,49 @@
+[workspace]
+members = [".", "bindings/node"]
+default-members = ["."]
+resolver = "2"
+
+[package]
+name = "agent-changeset"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.89"
+license = "Apache-2.0"
+description = "Isolate, merge and safely land file changes from parallel agents"
+repository = "https://github.com/RooAGI/agent-changeset"
+readme = "README.md"
+keywords = ["agents", "merge", "worktree", "isolation", "changeset"]
+categories = ["development-tools", "filesystem"]
+exclude = ["bindings/**", ".github/**"]
+
+[features]
+default = ["telemetry"]
+# Sends operations to an OpenTelemetry collector, if one is configured.
+telemetry = ["dep:ureq"]
+# Lets tests stop an operation at any step. Not for applications.
+failpoints = []
+
+[dependencies]
+cap-fs-ext = "4"
+cap-std = "4"
+ignore = "0.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+thiserror = "2"
+ureq = { version = "3", default-features = false, features = ["rustls"], optional = true }
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["fs"] }
+
+[dev-dependencies]
+tempfile = "3"
+
+[[test]]
+name = "crash"
+required-features = ["failpoints"]
+
+[[test]]
+name = "kill"
+harness = false
+required-features = ["failpoints"]

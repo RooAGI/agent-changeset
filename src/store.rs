@@ -1172,9 +1172,10 @@ impl Inner {
                         marked.push(path.clone());
                     }
                 }
-                // Deleting the file, or making it a link, is a resolution too.
+                // Deleting the file, or making it a link or folder, is a resolution
+                // too. Systems disagree on the error for opening a folder.
                 Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::InvalidInput) => {}
-                Err(_) if matches!(task.state(path), Ok(FileState::Symlink { .. })) => {}
+                Err(_) if matches!(task.state(path), Ok(FileState::Symlink { .. } | FileState::Directory)) => {}
                 Err(e) => return Err(e).context(|| format!("read {path}")),
             }
         }

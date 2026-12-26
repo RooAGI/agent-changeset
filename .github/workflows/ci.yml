@@ -13,8 +13,25 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
+        suite:
+          # With real disk flushes.
+          - name: behavior
+            run: cargo test --locked --no-fail-fast --lib --bins --test changesets --test history && cargo test --locked --doc
+          - name: conformance
+            run: cargo test --locked --test conformance
+          # Interrupts every operation at each of its steps.
+          - name: crash
+            run: cargo test --locked --no-fail-fast --features failpoints --test crash --test kill
+          - name: lint
+            run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+          - name: node
+            run: cd bindings/node && node build.mjs --debug && npm test
+    name: ${{ matrix.suite.name }} (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
     steps:
       - name: Keep line endings as committed
         run: git config --global core.autocrlf false
@@ -22,20 +39,12 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
-      - name: Lint
-        run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
-      - name: Test with real disk flushes
-        run: cargo test --locked --no-fail-fast
-      - name: Test crashes at every step
-        run: cargo test --locked --no-fail-fast --features failpoints --test crash --test kill
       - uses: actions/setup-node@v4
+        if: matrix.suite.name == 'node'
         with:
           node-version: 22
-      - name: Build and test the Node.js binding
-        working-directory: bindings/node
-        run: |
-          node build.mjs --debug
-          npm test
+      - name: Run
+        run: ${{ matrix.suite.run }}
 
   minimum-rust:
     runs-on: ubuntu-latest

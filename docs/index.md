@@ -97,17 +97,16 @@ hide:
 <div class="home">
   <p class="home-next"><a href="quickstart/">Install it and run your first changeset</a></p>
 
-  <section class="home-split" data-crash>
-    <div>
-      <h2>Cut the power halfway. Go on.</h2>
-      <p>A landing changes every file or none. If the machine dies in the middle, the landing is finished or taken back the next time your app opens the project's store.</p>
-      <p><button type="button" class="home-button" data-crash-button>Land 6 files</button></p>
-      <p class="home-small">This one is an animation. For the release we simulated <a href="testing/">4,500 power cuts</a> on Linux file systems, and all of them recovered.</p>
+  <section class="crash" data-crash>
+    <h2>No half-finished changes after a power cut</h2>
+    <p>An agent changed 6 files, and they are being written to your project. After 3 of them, the power goes out.</p>
+    <p class="home-hidden">Without Agent Changeset, 3 files are new and 3 are old after the restart, and the project is broken. With it, the other 3 files are written after the restart, and all 6 are new.</p>
+    <div class="crash__sides" aria-hidden="true">
+      <div class="crash__side"><h3>Files written one by one</h3><div class="crash__files"></div><p class="crash__result crash__result--bad">3 new, 3 old. The project is broken.</p></div>
+      <div class="crash__side"><h3>With Agent Changeset</h3><div class="crash__files"></div><p class="crash__result crash__result--good">All 6 new. It finished the change.</p></div>
     </div>
-    <div class="disk">
-      <div class="disk__files" aria-hidden="true"></div>
-      <p class="disk__status" data-crash-status aria-live="polite">All 6 files are the old version.</p>
-    </div>
+    <div class="crash__bar"><p data-crash-status>After the restart</p><button type="button" class="home-button" data-crash-button>Play</button></div>
+    <p class="home-small">The change is finished when your app next opens the project. If no file was replaced before the power cut, all 6 stay old instead. This is an animation; we tested the library with <a href="testing/">4,500 simulated power cuts</a> on Linux.</p>
   </section>
 
   <section class="home-split home-split--flip" data-log>

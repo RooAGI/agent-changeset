@@ -262,77 +262,63 @@
     }, { threshold: 0.35 }).observe(root);
   }
 
+  // The page shows the end of it; the animation leads there.
   function crash(root) {
     const button = root.querySelector("[data-crash-button]");
     const status = root.querySelector("[data-crash-status]");
-    const disk = root.querySelector(".disk");
-    const names = ["login.py", "session.py", "users.py", "test_login.py", "config.toml", "README.md"];
-    const files = names.map((name) => {
-      const file = document.createElement("div");
-      file.className = "disk__file";
-      file.append(name, document.createElement("b"));
-      return file;
+    const [without, using] = [...root.querySelectorAll(".crash__files")].map((side) => {
+      const files = Array.from({ length: 6 }, () => document.createElement("div"));
+      side.append(...files);
+      return files;
     });
-    disk.querySelector(".disk__files").append(...files);
-    const set = (file, state) => {
-      file.classList.toggle("is-staged", state === "staged");
-      file.classList.toggle("is-new", state === "new");
-      file.lastChild.textContent = state === "new" ? "new version" : "old version";
+    const set = (file, isNew) => {
+      file.className = isNew ? "crash__file is-new" : "crash__file";
+      file.textContent = isNew ? "new" : "old";
     };
-    files.forEach((file) => set(file, "old"));
-    let phase = "idle";
-    let run = 0;
-
-    async function land() {
-      const id = ++run;
-      files.forEach((file) => set(file, "old"));
-      phase = "staging";
-      button.textContent = "Cut the power";
-      status.textContent = "Saving the new versions next to the old ones.";
-      for (const file of files) {
-        await sleep(380);
-        if (id !== run) return;
-        set(file, "staged");
-      }
-      await sleep(500);
-      if (id !== run) return;
-      phase = "swapping";
-      status.textContent = "Replacing the files, one at a time.";
-      for (const file of files) {
-        await sleep(650);
-        if (id !== run) return;
-        set(file, "new");
-      }
-      phase = "idle";
-      status.textContent = "Landed. All 6 files are the new version.";
-      button.textContent = "Land again";
+    const end = () => {
+      without.forEach((file, i) => set(file, i < 3));
+      using.forEach((file) => set(file, true));
+    };
+    end();
+    if (still.matches) {
+      button.hidden = true;
+      return;
     }
 
-    async function cut() {
-      const id = ++run;
-      const finish = phase === "swapping";
-      phase = "dark";
+    async function play() {
       button.disabled = true;
-      disk.classList.add("is-dark");
-      status.textContent = "The power is off.";
-      await sleep(1300);
-      if (id !== run) return;
-      disk.classList.remove("is-dark");
-      status.textContent = "The app opens the store again and finds an interrupted landing.";
-      await sleep(1500);
-      for (const file of files) {
-        if (finish && !file.classList.contains("is-new")) await sleep(300);
-        set(file, finish ? "new" : "old");
+      root.classList.add("is-running");
+      [...without, ...using].forEach((file) => set(file, false));
+      status.textContent = "Writing 6 files…";
+      await sleep(1100);
+      for (let i = 0; i < 3; i += 1) {
+        set(without[i], true);
+        set(using[i], true);
+        await sleep(650);
       }
-      status.textContent = finish
-        ? "Some files were already replaced, so it finished the rest. All 6 are the new version."
-        : "No file was replaced yet, so it took the landing back. All 6 are the old version.";
-      phase = "idle";
+      root.classList.add("is-dark");
+      status.textContent = "Power cut";
+      await sleep(1900);
+      root.classList.remove("is-dark");
+      status.textContent = "After the restart";
+      await sleep(1100);
+      for (let i = 3; i < 6; i += 1) {
+        set(using[i], true);
+        await sleep(450);
+      }
+      end();
+      root.classList.remove("is-running");
       button.disabled = false;
-      button.textContent = "Land again";
+      button.textContent = "Replay";
     }
 
-    button.addEventListener("click", () => (phase === "idle" ? land() : cut()));
+    button.addEventListener("click", play);
+    const seen = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting) return;
+      seen.disconnect();
+      if (!button.disabled) play();
+    }, { threshold: 0.5 });
+    seen.observe(root.querySelector(".crash__sides"));
   }
 
   function log(root) {

@@ -130,7 +130,7 @@ not browsers.
 ### Rust
 
 ```sh
-cargo add agent-changeset --git https://github.com/RooAGI/agent-changeset --tag v0.1.1
+cargo add agent-changeset
 ```
 
 ```rust
@@ -157,7 +157,7 @@ match changeset.merge()? {
 `agent-changeset` shows the [history](#who-changed-what) in a terminal:
 
 ```sh
-cargo install --git https://github.com/RooAGI/agent-changeset --tag v0.1.1 agent-changeset
+cargo install agent-changeset
 ```
 
 ### Configuration

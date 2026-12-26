@@ -13,10 +13,10 @@
     ```
 
 The tag starts [`publish.yml`](https://github.com/RooAGI/agent-changeset/blob/main/.github/workflows/publish.yml).
-It builds and tests the packages for every system, publishes them to PyPI and
-npm, creates the GitHub release, and deploys the documentation. If a step fails,
-rerun the failed jobs; versions that are already published are skipped. A
-published version cannot be replaced, so a mistake needs a new version.
+It builds and tests the packages for every system, publishes them to PyPI, npm
+and crates.io, creates the GitHub release, and deploys the documentation. If a
+step fails, rerun the failed jobs; versions that are already published are
+skipped. A published version cannot be replaced, so a mistake needs a new version.
 
-PyPI trusts this workflow and needs no token. npm uses the repository secret
-`NPM_TOKEN`. The crate is not published to crates.io yet.
+PyPI and crates.io trust this workflow and need no token. npm uses the
+repository secret `NPM_TOKEN`.

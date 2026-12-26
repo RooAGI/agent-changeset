@@ -17,7 +17,7 @@ newer) and Windows (x64). The Rust library needs Rust 1.89 or newer.
 === "Rust"
 
     ```sh
-    cargo add agent-changeset --git https://github.com/RooAGI/agent-changeset --tag v0.1.1
+    cargo add agent-changeset
     ```
 
 === "Node.js"

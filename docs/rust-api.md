@@ -1,7 +1,7 @@
 # Rust API
 
 ```sh
-cargo add agent-changeset --git https://github.com/RooAGI/agent-changeset --tag v0.1.0
+cargo add agent-changeset --git https://github.com/RooAGI/agent-changeset --tag v0.1.1
 cargo doc --package agent-changeset --open    # every type, with its documentation
 ```
 

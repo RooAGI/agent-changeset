@@ -5,10 +5,11 @@ safely. See the [main README](https://github.com/RooAGI/agent-changeset) for wha
 it does and its limits. Needs Python 3.9 and git 2.38, or newer.
 
 ```sh
-pip install "git+https://github.com/RooAGI/agent-changeset@v0.1.0#subdirectory=bindings/python"
+pip install agent-changeset
 ```
 
-This builds the package, which needs Rust. It is not on PyPI yet.
+There are builds for macOS, Linux (glibc 2.28 or newer) and Windows (x64). On
+other systems, pip builds it from source, which needs Rust.
 
 ```python
 from agent_changeset import Actor, Store

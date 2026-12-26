@@ -74,7 +74,7 @@ span and no author.
 `agent-changeset` answers the same questions in a terminal. It only reads.
 
 ```sh
-cargo install --git https://github.com/RooAGI/agent-changeset --tag v0.1.0 agent-changeset
+cargo install --git https://github.com/RooAGI/agent-changeset --tag v0.1.1 agent-changeset
 ```
 
 ```console

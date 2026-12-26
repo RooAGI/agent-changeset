@@ -1,10 +1,10 @@
 # Python API
 
 ```sh
-pip install "git+https://github.com/RooAGI/agent-changeset@v0.1.0#subdirectory=bindings/python"
+pip install agent-changeset
 ```
 
-It needs Python 3.9 or newer, and Rust to build. The package has type hints.
+It needs Python 3.9 or newer. The package has type hints.
 
 Calls block and let other threads run in the meantime. With asyncio, use
 `await asyncio.to_thread(task.merge)`.

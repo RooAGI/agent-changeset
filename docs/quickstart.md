@@ -5,29 +5,25 @@ git repository.
 
 ## Install
 
-0.1.0 is not on crates.io, PyPI or npm. Install it from the repository; Python
-and Node.js build it from source, which needs [Rust](https://rustup.rs) 1.89 or
-newer.
+The Python and Node.js packages include builds for macOS, Linux (glibc 2.28 or
+newer) and Windows (x64). The Rust library needs Rust 1.89 or newer.
 
 === "Python"
 
     ```sh
-    pip install "git+https://github.com/RooAGI/agent-changeset@v0.1.0#subdirectory=bindings/python"
+    pip install agent-changeset
     ```
 
 === "Rust"
 
     ```sh
-    cargo add agent-changeset --git https://github.com/RooAGI/agent-changeset --tag v0.1.0
+    cargo add agent-changeset --git https://github.com/RooAGI/agent-changeset --tag v0.1.1
     ```
 
 === "Node.js"
 
     ```sh
-    git clone --branch v0.1.0 https://github.com/RooAGI/agent-changeset
-    cd agent-changeset/bindings/node
-    node build.mjs
-    cd /path/to/your/app && npm install /path/to/agent-changeset/bindings/node
+    npm install @rooagi/agent-changeset
     ```
 
 ## Your first changeset

@@ -60,6 +60,7 @@ nav:
       - Testing and benchmarks: testing.md
   - Releases:
       - How to release: releases/index.md
+      - 0.1.1: releases/0.1.1.md
       - 0.1.0: releases/0.1.0.md
 
 markdown_extensions:

@@ -24,4 +24,5 @@ cargo test --all-features           # with crash tests; takes several minutes
 cargo clippy --workspace --all-targets --all-features
 python3 benchmark/run.py renames    # see benchmark/README.md for the others
 cd bindings/node && node build.mjs --debug && npm test
+pip install ./bindings/python && python -m unittest discover -s bindings/python/tests   # in a virtual environment
 ```

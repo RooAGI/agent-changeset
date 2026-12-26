@@ -1,5 +1,5 @@
 [workspace]
-members = [".", "bindings/node", "benchmark/runner"]
+members = [".", "bindings/node", "bindings/python", "benchmark/runner"]
 default-members = ["."]
 resolver = "2"
 

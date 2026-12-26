@@ -5,3 +5,7 @@ node_modules/
 /benchmark/cache/
 /benchmark/results/
 __pycache__/
+*.so
+*.pyd
+*.egg-info/
+.venv/

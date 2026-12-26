@@ -29,6 +29,8 @@ mod error;
 #[doc(hidden)]
 pub mod failpoint;
 mod history;
+#[doc(hidden)]
+pub mod json;
 mod fsx;
 mod git;
 mod land;

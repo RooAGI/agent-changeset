@@ -27,7 +27,7 @@ const MAX_IGNORE_FILE: u64 = 1 << 20;
 
 /// Sizes above which a project is refused rather than copied.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
+#[serde(rename_all = "camelCase", deny_unknown_fields, default)]
 pub struct Limits {
     pub max_files: usize,
     pub max_file_bytes: u64,
@@ -382,4 +382,15 @@ pub(crate) fn included(root: &Root, include: &Gitignore, files: &[Entry]) -> Res
         }
     }
     Ok(found)
+}
+
+#[cfg(test)]
+mod limits_tests {
+    use super::Limits;
+
+    #[test]
+    fn a_misspelled_limit_is_refused() {
+        assert_eq!(serde_json::from_str::<Limits>(r#"{"maxFiles":1}"#).unwrap().max_files, 1);
+        assert!(serde_json::from_str::<Limits>(r#"{"maxFile":1}"#).is_err());
+    }
 }

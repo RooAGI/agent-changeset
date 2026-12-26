@@ -55,14 +55,17 @@ only where its changes are made.
 
 ## Use
 
-The core is a Rust library, with a Node.js binding in
-[`bindings/node`](bindings/node). They are not on crates.io or npm yet:
+The core is a Rust library, with bindings for Node.js in
+[`bindings/node`](bindings/node) and for Python in
+[`bindings/python`](bindings/python). They are not on crates.io, npm or PyPI yet:
 
 ```sh
 cargo add agent-changeset --git https://github.com/RooAGI/agent-changeset --tag v0.1.0
 cargo install --git https://github.com/RooAGI/agent-changeset --tag v0.1.0 agent-changeset   # the command
 
 cd bindings/node && node build.mjs    # the Node.js module, from a checkout
+
+pip install "git+https://github.com/RooAGI/agent-changeset@v0.1.0#subdirectory=bindings/python"
 ```
 
 ```rust
@@ -124,7 +127,7 @@ $ agent-changeset diff --config changeset.json 1884c0a2f1b3e700-5d1c-3 src/lib.r
 ```
 
 The command only reads, and `--json` prints records for other programs. The same
-queries are `store.history(...)` in Rust and Node.js. Names are recorded as
+queries are `store.history(...)` in Rust, Node.js and Python. Names are recorded as
 given; the library cannot check them.
 
 Diffs work for 30 days unless configured otherwise; the records stay. Files that

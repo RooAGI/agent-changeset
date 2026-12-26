@@ -2,6 +2,7 @@
 //! promise; `index.d.ts` describes the values.
 
 use agent_changeset as core;
+use agent_changeset::json::{self, value};
 use napi::bindgen_prelude::{spawn_blocking, Buffer, Either};
 use napi::{Error, Result, Status};
 use napi_derive::napi;
@@ -9,11 +10,7 @@ use serde_json::{json, Value};
 
 fn fail(error: core::Error) -> Error {
     // `index.js` turns this into an Error with a `code`.
-    let paths = match &error {
-        core::Error::Unresolved(paths) | core::Error::TaskFolderChanged(paths) => json!(paths),
-        core::Error::UnlandedWork(ids) => json!(ids),
-        _ => Value::Null,
-    };
+    let paths = json::error_paths(&error);
     let text = json!({ "code": error.code(), "message": error.to_string(), "paths": paths });
     Error::new(Status::GenericFailure, text.to_string())
 }
@@ -25,35 +22,12 @@ async fn run<T: Send + 'static>(work: impl FnOnce() -> core::Result<T> + Send + 
         .map_err(fail)
 }
 
-fn value(value: impl serde::Serialize) -> Value {
-    serde_json::to_value(value).expect("results are plain data")
-}
-
 fn parse<T: serde::de::DeserializeOwned>(value: Value) -> Result<T> {
     serde_json::from_value(value).map_err(|e| fail(core::Error::InvalidOptions(e.to_string())))
 }
 
 fn parse_actor(actor: Option<Value>) -> Result<Option<core::Actor>> {
     actor.map(parse).transpose()
-}
-
-/// Adds the name of the outcome to its fields.
-fn outcome(name: &str, fields: impl serde::Serialize) -> Value {
-    let mut fields = value(fields);
-    fields["outcome"] = name.into();
-    fields
-}
-
-fn merged(merged: core::Merged) -> Value {
-    json!({ "outcome": "clean", "token": merged.token(), "changes": merged.changes })
-}
-
-fn landing(landing: core::Landing) -> Value {
-    match landing {
-        core::Landing::Landed(landed) => outcome("landed", landed),
-        core::Landing::ProjectChanged(changed) => outcome("project_changed", changed),
-        core::Landing::NeedsApproval(changes) => json!({ "outcome": "needs_approval", "changes": changes }),
-    }
 }
 
 #[napi]
@@ -153,7 +127,7 @@ impl Store {
             None => store.apply(&edits),
         })
         .await
-        .map(landing)
+        .map(|landing| json::landing(&landing))
     }
 
     #[napi]
@@ -215,16 +189,13 @@ impl Changeset {
     #[napi]
     pub async fn merge(&self) -> Result<Value> {
         let changeset = self.inner.clone();
-        Ok(match run(move || changeset.merge()).await? {
-            core::Merge::Clean(result) => merged(result),
-            core::Merge::Conflicts(conflicts) => json!({ "outcome": "conflicts", "conflicts": conflicts }),
-        })
+        run(move || changeset.merge()).await.map(|merge| json::merge(&merge))
     }
 
     #[napi]
     pub async fn merged(&self) -> Result<Value> {
         let changeset = self.inner.clone();
-        Ok(run(move || changeset.merged()).await?.map_or(Value::Null, merged))
+        Ok(run(move || changeset.merged()).await?.map_or(Value::Null, |merged| json::merged(&merged)))
     }
 
     #[napi]
@@ -246,7 +217,7 @@ impl Changeset {
             changeset.land(&merged.ok_or(core::Error::StaleMerge)?, options)
         })
         .await
-        .map(landing)
+        .map(|landing| json::landing(&landing))
     }
 
     #[napi]
@@ -257,10 +228,7 @@ impl Changeset {
             Some(actor) => changeset.undo_as(&actor),
             None => changeset.undo(),
         });
-        Ok(match undo.await? {
-            core::Undo::Undone(landed) => outcome("undone", landed),
-            core::Undo::ProjectChanged(changed) => outcome("project_changed", changed),
-        })
+        undo.await.map(|undo| json::undo(&undo))
     }
 
     #[napi]

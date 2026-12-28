@@ -1,0 +1,294 @@
+//! Folders a task shares with the project. Whatever happens in or to a task,
+//! the project's folder must stay as it was.
+mod common;
+
+use agent_changeset::*;
+use common::*;
+use std::fs;
+use std::path::Path;
+
+const IGNORE: &str = "node_modules/\n";
+const FILES: &[(&str, &str)] = &[
+    (".gitignore", IGNORE),
+    ("a.txt", "a\n"),
+    ("web/b.txt", "b\n"),
+    ("node_modules/pkg/index.js", "pkg\n"),
+    ("web/node_modules/dep/index.js", "dep\n"),
+];
+const LINKS: &[&str] = &["node_modules", "web/node_modules"];
+
+fn store(fixture: &Fixture, link: &[&str]) -> Store {
+    let mut options = fixture.options();
+    options.link = link.iter().map(|path| path.to_string()).collect();
+    Store::open(options).unwrap()
+}
+
+fn refused(fixture: &Fixture, link: &str) -> String {
+    let store = store(fixture, &[link]);
+    let error = store.begin("t").err().unwrap_or_else(|| panic!("{link} was linked"));
+    assert_eq!(error.code(), "unsupported", "{error}");
+    assert!(store.list().unwrap().is_empty());
+    let left = |folder: &str| tree(&fixture.temp.path().join("data").join(folder)).into_keys().filter(|p| p.contains("/t")).count();
+    assert_eq!(left("workspaces"), 0, "nothing is left behind");
+    error.to_string()
+}
+
+#[cfg(unix)]
+fn link_folder(target: &Path, link: &Path) {
+    std::os::unix::fs::symlink(target, link).unwrap();
+}
+
+#[cfg(windows)]
+fn link_folder(target: &Path, link: &Path) {
+    let done = std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(link).arg(target).output().unwrap();
+    assert!(done.status.success(), "{done:?}");
+}
+
+/// Removes a link, not what it leads to.
+fn unlink(link: &Path) {
+    if cfg!(windows) { fs::remove_dir(link) } else { fs::remove_file(link) }.unwrap();
+}
+
+fn is_link(root: &Path, path: &str) -> bool {
+    fs::symlink_metadata(root.join(path)).is_ok_and(|meta| meta.is_symlink())
+}
+
+fn land(task: &Changeset) -> Vec<String> {
+    let merged = clean(task.merge().unwrap());
+    paths(&landed(task.land(&merged, LandOptions::default()).unwrap()).changes).iter().map(|p| p.to_string()).collect()
+}
+
+#[test]
+fn a_task_uses_the_projects_folders_and_lands_only_its_work() {
+    for fixture in [Fixture::new(FILES), Fixture::git(FILES)] {
+        let before = tree(&fixture.project.join("node_modules"));
+        let store = store(&fixture, &["node_modules", "web/node_modules", "api/node_modules"]);
+        let task = store.begin("t").unwrap();
+        for path in LINKS {
+            assert!(is_link(task.root(), path));
+            let real = |root: &Path| root.join(path).canonicalize().unwrap();
+            assert_eq!(real(task.root()), real(&fixture.project));
+        }
+        assert_eq!(read(task.root(), "node_modules/pkg/index.js"), "pkg\n");
+        let info = task.info().unwrap();
+        assert_eq!(info.linked, LINKS);
+        assert_eq!(info.missing, ["api/node_modules"]);
+
+        let capture = task.capture().unwrap();
+        assert!(capture.changes.is_empty(), "{:?}", capture.changes);
+        let mut skipped: Vec<_> = capture.skipped.iter().map(|s| (s.path.as_str(), s.reason)).collect();
+        skipped.sort_by_key(|(path, _)| *path);
+        assert_eq!(skipped, LINKS.iter().map(|path| (*path, SkipReason::Linked)).collect::<Vec<_>>());
+
+        write(task.root(), "a.txt", "task\n");
+        assert_eq!(land(&task), ["a.txt"]);
+        assert!(task.undo().is_ok());
+        task.discard().unwrap();
+        assert_eq!(tree(&fixture.project.join("node_modules")), before);
+        assert!(!is_link(&fixture.project, "node_modules"));
+    }
+}
+
+#[test]
+fn whatever_a_task_puts_at_a_linked_path_stays_there() {
+    type Act = fn(&Path);
+    let replace: Act = |root| {
+        unlink(&root.join("node_modules"));
+        write(root, "node_modules/own.js", "own\n");
+    };
+    let delete: Act = |root| unlink(&root.join("node_modules"));
+    let file: Act = |root| {
+        unlink(&root.join("node_modules"));
+        write(root, "node_modules", "a file\n");
+    };
+    let elsewhere: Act = |root| {
+        unlink(&root.join("node_modules"));
+        link_folder(&std::env::temp_dir(), &root.join("node_modules"));
+    };
+    for act in [replace, delete, file, elsewhere] {
+        let fixture = Fixture::git(FILES);
+        let before = tree(&fixture.project.join("node_modules"));
+        let store = store(&fixture, LINKS);
+        let task = store.begin("t").unwrap();
+        act(task.root());
+        write(task.root(), ".gitignore", "!node_modules\n!node_modules/**\n");
+        write(task.root(), "a.txt", "task\n");
+        assert_eq!(paths(&task.capture().unwrap().changes), [".gitignore", "a.txt"]);
+        assert_eq!(land(&task), [".gitignore", "a.txt"]);
+        assert_eq!(tree(&fixture.project.join("node_modules")), before);
+        task.discard().unwrap();
+        assert_eq!(tree(&fixture.project.join("node_modules")), before);
+    }
+}
+
+#[test]
+fn the_project_may_start_to_track_a_linked_folder() {
+    let fixture = Fixture::git(FILES);
+    let store = store(&fixture, LINKS);
+    let task = store.begin("t").unwrap();
+    git(&fixture.project, &["add", "-f", "node_modules"]);
+    write(task.root(), "a.txt", "task\n");
+    assert_eq!(land(&task), ["a.txt"]);
+    assert_eq!(read(&fixture.project, "node_modules/pkg/index.js"), "pkg\n");
+    let outside = store.history(&HistoryQuery { action: Some(Action::Outside), ..Default::default() }).unwrap();
+    assert!(outside.is_empty(), "{outside:?}");
+    task.discard().unwrap();
+    assert!(refused(&fixture, "node_modules").contains("git tracks"));
+}
+
+#[test]
+fn refuses_what_would_hide_a_tasks_work() {
+    let fixture = Fixture::git(FILES);
+    write(&fixture.project, "src/new.rs", "n\n");
+    assert!(refused(&fixture, "src").contains("not ignored"));
+    assert!(refused(&fixture, "a.txt").contains("not a folder"));
+    let project = &fixture.project;
+    fs::write(project.join(".git/info/exclude"), "shared\n").unwrap();
+    link_folder(&project.join("node_modules"), &project.join("shared"));
+    assert!(refused(&fixture, "shared").contains("not a folder"));
+}
+
+#[test]
+fn refuses_paths_that_make_no_sense() {
+    let fixture = Fixture::git(FILES);
+    for (link, code) in [
+        (&["../x"][..], "invalid_path"),
+        (&["/etc"], "invalid_path"),
+        (&["node_modules/"], "invalid_path"),
+        (&[".git"], "invalid_path"),
+        (&["node_modules", "node_modules"], "invalid_options"),
+        (&["node_modules/pkg", "node_modules"], "invalid_options"),
+    ] {
+        let mut options = fixture.options();
+        options.link = link.iter().map(|path| path.to_string()).collect();
+        let error = Store::open(options).err().unwrap_or_else(|| panic!("{link:?} was taken"));
+        assert_eq!(error.code(), code, "{link:?}: {error}");
+    }
+}
+
+#[test]
+fn a_missing_folder_is_left_to_the_task() {
+    let fixture = Fixture::git(&FILES[..3]);
+    let store = store(&fixture, &["node_modules"]);
+    let task = store.begin("t").unwrap();
+    let info = task.info().unwrap();
+    assert!(info.linked.is_empty());
+    assert_eq!(info.missing, ["node_modules"]);
+    write(task.root(), "node_modules/own.js", "own\n");
+    write(task.root(), "a.txt", "task\n");
+    assert_eq!(land(&task), ["a.txt"]);
+    assert!(!fixture.project.join("node_modules").exists());
+}
+
+#[test]
+fn included_files_in_a_linked_folder_are_not_copied() {
+    let mut files = FILES.to_vec();
+    files.extend([(".env", "KEY\n"), ("node_modules/pkg/.env", "PKG\n")]);
+    let fixture = Fixture::new(&files);
+    let mut options = fixture.options();
+    options.link = vec!["node_modules".into()];
+    options.include = vec![".env".into()];
+    let task = Store::open(options).unwrap().begin("t").unwrap();
+    assert!(is_link(task.root(), "node_modules"));
+    assert_eq!(read(task.root(), ".env"), "KEY\n");
+}
+
+#[test]
+fn linked_folders_do_not_count_toward_limits() {
+    let fixture = Fixture::new(FILES);
+    let mut options = fixture.options();
+    options.link = LINKS.iter().map(|path| path.to_string()).collect();
+    options.default_excludes = false;
+    options.limits.max_files = 3;
+    Store::open(options).unwrap().begin("t").unwrap();
+}
+
+#[test]
+fn a_task_keeps_the_links_it_began_with() {
+    let fixture = Fixture::git(FILES);
+    let task = store(&fixture, LINKS).begin("t").unwrap();
+    let root = task.root().to_path_buf();
+    drop(task);
+    let later = store(&fixture, &[]);
+    let task = later.get("t").unwrap();
+    write(&root, ".gitignore", "");
+    assert_eq!(paths(&task.capture().unwrap().changes), [".gitignore"]);
+    assert!(later.begin("u").unwrap().info().unwrap().linked.is_empty());
+}
+
+#[test]
+fn destroy_leaves_the_projects_folder() {
+    let fixture = Fixture::git(FILES);
+    let before = tree(&fixture.project);
+    let store = store(&fixture, LINKS);
+    let task = store.begin("t").unwrap();
+    // Deleting something read-only takes another way, which must not follow links.
+    let locked = task.root().join("locked");
+    fs::create_dir(&locked).unwrap();
+    link_folder(&fixture.project.join("node_modules"), &locked.join("again"));
+    write(&locked, "file", "");
+    for path in [locked.join("file"), locked] {
+        let mut permissions = fs::metadata(&path).unwrap().permissions();
+        permissions.set_readonly(true);
+        fs::set_permissions(&path, permissions).unwrap();
+    }
+    let mode = || fs::metadata(fixture.project.join("node_modules")).unwrap().permissions();
+    let mode_before = mode();
+    store.destroy(true).unwrap();
+    assert_eq!(tree(&fixture.project), before);
+    assert_eq!(mode(), mode_before);
+}
+
+#[test]
+fn older_versions_refuse_a_store_with_links_only() {
+    let fixture = Fixture::git(FILES);
+    let version = |id: &str| {
+        let projects = fixture.temp.path().join("data/projects");
+        let folder = fs::read_dir(projects).unwrap().next().unwrap().unwrap().path();
+        let state = fs::read_to_string(folder.join("changesets").join(id).join("state.json")).unwrap();
+        let state: serde_json::Value = serde_json::from_str(&state).unwrap();
+        (state["version"].as_u64().unwrap(), state.get("linked").is_some())
+    };
+    store(&fixture, &[]).begin("plain").unwrap();
+    store(&fixture, &["api/node_modules"]).begin("missing").unwrap();
+    store(&fixture, LINKS).begin("linked").unwrap();
+    assert_eq!(version("plain"), (1, false));
+    assert_eq!(version("missing").0, 1);
+    assert_eq!(version("linked"), (2, true));
+}
+
+/// These systems find the project's folder under either spelling.
+#[cfg(any(windows, target_os = "macos"))]
+#[test]
+fn another_spelling_of_a_linked_path_is_the_same_path() {
+    let fixture = Fixture::git(FILES);
+    let before = tree(&fixture.project.join("node_modules"));
+    let task = store(&fixture, LINKS).begin("t").unwrap();
+    let root = task.root();
+    unlink(&root.join("node_modules"));
+    write(root, "Node_Modules/pkg/index.js", "changed\n");
+    write(root, "Node_Modules/own.js", "own\n");
+    write(root, ".gitignore", "!*\n");
+    assert_eq!(paths(&task.capture().unwrap().changes), [".gitignore"]);
+    assert_eq!(land(&task), [".gitignore"]);
+    assert_eq!(tree(&fixture.project.join("node_modules")), before);
+}
+
+/// Tasks with other links see other parts of the project. That is not an edit.
+#[test]
+fn tasks_with_different_links_do_not_invent_history() {
+    let fixture = Fixture::git(FILES);
+    let linked = store(&fixture, LINKS).begin("linked").unwrap();
+    let plain = store(&fixture, &[]);
+    git(&fixture.project, &["add", "-f", "node_modules"]);
+    let other = plain.begin("other").unwrap();
+    for round in 0..2 {
+        write(linked.root(), "a.txt", &format!("linked {round}\n"));
+        land(&linked);
+        clean(other.merge().unwrap());
+    }
+    let outside = plain.history(&HistoryQuery { action: Some(Action::Outside), ..Default::default() }).unwrap();
+    let deleted: Vec<_> = outside.iter().flat_map(|r| &r.changes).filter(|c| c.kind == ChangeKind::Deleted).collect();
+    assert!(deleted.is_empty(), "{deleted:?}");
+    assert!(outside.len() <= 1, "{outside:#?}");
+}

@@ -310,6 +310,24 @@ pub(crate) fn make_link(dir: &Dir, target: &str, name: &str) -> io::Result<()> {
     }
 }
 
+/// Makes `path` a link to a folder. The target is an absolute path. Only for
+/// folders that no task uses yet: on Windows it goes by path, not by handle.
+pub(crate) fn link_folder(target: &Path, root: &Root, path: &str) -> io::Result<()> {
+    let Some((dir, name)) = root.make_parent(path)? else {
+        return Err(io::Error::new(ErrorKind::AlreadyExists, "a file is where a folder should go"));
+    };
+    #[cfg(unix)]
+    {
+        dir.symlink_contents(target, name)
+    }
+    // A symlink needs a special right there; a junction does not.
+    #[cfg(windows)]
+    {
+        let _ = (dir, name);
+        junction::create(target, root.path.join(path))
+    }
+}
+
 /// Sets the execute bits the way git does: for everyone who can read.
 /// `like` is the file being replaced, whose other permissions are kept.
 #[cfg(unix)]

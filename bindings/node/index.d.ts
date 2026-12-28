@@ -11,6 +11,12 @@ export interface StoreOptions {
   exclude?: string[]
   /** Ignored files to lend to tasks, in `.gitignore` syntax. Never landed. */
   include?: string[]
+  /**
+   * Folders a task shares with the project, such as `node_modules`: exact paths,
+   * not patterns. Never landed. The task gets a link, and writing through it
+   * changes the project's folder, so a sandbox must deny that.
+   */
+  link?: string[]
   /** Leave out common secrets, caches and system files. Default: true. */
   defaultExcludes?: boolean
   /** For git projects, make task folders worktrees. Default: true. */
@@ -106,7 +112,7 @@ export interface Conflict {
 
 export interface Skipped {
   path: string
-  reason: 'default_exclude' | 'excluded' | 'included' | 'cache' | 'not_utf8' | 'special'
+  reason: 'default_exclude' | 'excluded' | 'included' | 'linked' | 'cache' | 'not_utf8' | 'special'
 }
 
 export interface Clean {
@@ -154,6 +160,10 @@ export interface ChangesetInfo {
   created_ms: number
   actor: Actor | null
   worktree: boolean
+  /** Folders the task shares with the project. */
+  linked: string[]
+  /** Folders of the `link` option that the project did not have. */
+  missing: string[]
   conflicts: Conflict[]
   can_undo: boolean
 }

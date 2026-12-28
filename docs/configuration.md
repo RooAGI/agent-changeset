@@ -50,6 +50,7 @@ JSON and Node.js use the names below. Rust and Python use the same names in
 | `git` | `git` on the PATH | the git program, 2.38 or newer |
 | `exclude` | none | more files to leave out of snapshots, in `.gitignore` syntax |
 | `include` | none | ignored files to lend to tasks; never landed |
+| `link` | none | folders a task shares with the project, such as `node_modules`; never landed. See [below](#dependencies) |
 | `defaultExcludes` | `true` | leave out common secrets, caches and system files |
 | `worktrees` | `true` | for git projects, make task folders worktrees, so git works in them |
 | `limits.maxFiles` | 200,000 | larger projects are refused, not copied |
@@ -72,6 +73,33 @@ with a rule such as `!.env` in its `.gitignore`.
 If tasks need an ignored file, such as `.env` for tests, list it in `include` or
 in a `.worktreeinclude` file in the project. The task gets a copy, and changes to
 it never come back.
+
+### Dependencies
+
+A task folder has no `node_modules`, so builds and tests may fail in it. List such
+folders in `link`, and each task gets a link to the project's own folder, which
+takes no time or space:
+
+```json
+{ "link": ["node_modules", "web/node_modules"] }
+```
+
+!!! warning
+
+    A task that writes through the link changes the project's real folder. This
+    library cannot prevent that: your sandbox must deny it. Without a sandbox, use
+    `include`, which gives each task a copy.
+
+- Entries are exact paths, not patterns.
+- On Windows the link is a junction, which needs no special rights. It cannot lead
+  to a network drive, so `begin` fails there.
+- `begin` fails with `unsupported` if an entry is not a folder, holds files git
+  tracks, or is not ignored, because the task's changes to it would be lost.
+- An entry the project does not have is passed over. `info()` lists `linked` and
+  `missing` folders.
+- Whatever a task puts in place of the link is never captured or landed.
+- In a workspace with several packages, `node_modules/a` may lead to the project's
+  own `packages/a`. The task then uses the project's version of `a`, not its own.
 
 `capture` reports files that a task made but that were left out, with the reason,
 under `skipped`.

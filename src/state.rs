@@ -8,6 +8,9 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 pub(crate) const STATE_VERSION: u32 = 1;
+/// For changesets with linked folders. Versions of this library that do not know
+/// about them would take the links for changes, so they must refuse the state.
+pub(crate) const LINKED_VERSION: u32 = 2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -67,6 +70,12 @@ pub(crate) struct ChangesetState {
     pub worktree: bool,
     /// Rules for ignored files that were copied in.
     pub include: Vec<String>,
+    /// Folders the task shares with the project, and ones that were to be shared
+    /// but did not exist.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub linked: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub missing: Vec<String>,
     /// The project version the task's changes are relative to.
     pub base: String,
     /// The task folder as last captured or written.
@@ -107,7 +116,7 @@ pub(crate) fn load(folder: &Path, id: &str) -> Result<ChangesetState> {
     };
     let bad = |reason| Error::Store { path: path.clone(), reason };
     let state: ChangesetState = serde_json::from_slice(&bytes).map_err(|e| bad(e.to_string()))?;
-    if state.version != STATE_VERSION {
+    if !matches!(state.version, STATE_VERSION | LINKED_VERSION) {
         return Err(bad(format!("version {} is not known", state.version)));
     }
     if state.id != id {

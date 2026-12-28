@@ -76,6 +76,13 @@ project can re-include a file with `!.env`.
 Files matching `include`, or the project's `.worktreeinclude`, are lent to the
 task folder and never come back, even if the task edits the ignore rules.
 
+Folders in `link` are links to the project's own, by absolute path (on Windows,
+junctions), made after the
+base snapshot. The paths are kept with the changeset, and nothing at or in them is
+read into a snapshot, whatever the task puts there. Where disks ignore letter case,
+so does this rule. State with links has version 2, which 0.1.x refuses to read; it
+would take the links for changes. Without links it stays version 1.
+
 A file that changes while it is read makes the snapshot start over, and after
 four tries fail with `Busy`. Submodules, nested repositories and projects over
 the limits are refused before anything is written.
@@ -156,6 +163,8 @@ program are trusted.
 | inherited `GIT_*` variables redirect git | removed for git processes; none are read or set |
 | pipes and devices that block a reader | never opened; reported as skipped |
 | huge projects | limits on file count and sizes |
+| a task replaces a linked folder to change the project's | nothing at that path is captured or landed |
+| a task writes through a link into the project | not prevented: the sandbox must deny it |
 | terminal codes in names | replaced by the command before printing |
 
 A task that can write to the data folder can defeat all of this, so sandboxes
@@ -167,6 +176,7 @@ must deny it. This library is not a sandbox.
 - `tests/crash.rs`: stops every operation at each of its steps, reopens the store
   and checks that the project is entirely old or entirely new. Also stops the
   recovery, and edits files between crash and recovery.
+- `tests/links.rs`: folders a task shares with the project.
 - `tests/kill.rs`: the same for landings, by ending a real process.
 - `tests/history.rs`: records, queries, the command and telemetry.
 - `tests/conformance.rs`: corner cases and seeded random edits, whose results must

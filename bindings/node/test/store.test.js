@@ -110,3 +110,18 @@ test('says who changed what', async (t) => {
   await assert.rejects(store.history({ typo: 1 }), { code: 'invalid_options' })
   await assert.rejects(store.begin('u', { agent: '' }), { code: 'invalid_options' })
 })
+
+test('shares folders with the project', async (t) => {
+  const { project, options } = fixture(t)
+  mkdirSync(join(project, 'node_modules'))
+  writeFileSync(join(project, 'node_modules', 'x.js'), 'x\n')
+  const store = await Store.open({ ...options, link: ['node_modules', 'web/node_modules'] })
+  const task = await store.begin('t')
+  assert.equal(readFileSync(join(task.root, 'node_modules', 'x.js'), 'utf8'), 'x\n')
+  const { linked, missing } = await task.info()
+  assert.deepEqual({ linked, missing }, { linked: ['node_modules'], missing: ['web/node_modules'] })
+  const { changes, skipped } = await task.capture()
+  assert.deepEqual({ changes, skipped }, { changes: [], skipped: [{ path: 'node_modules', reason: 'linked' }] })
+  await task.discard()
+  assert.ok(existsSync(join(project, 'node_modules', 'x.js')))
+})

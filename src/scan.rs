@@ -2,7 +2,7 @@
 
 use crate::error::Context;
 use crate::fsx::{self, Parent, Root};
-use crate::path::{is_git_name, STAGE_DIR};
+use crate::path::{is_git_name, within, STAGE_DIR};
 use crate::{Error, Result};
 use cap_fs_ext::DirExt;
 use cap_std::fs::Dir;
@@ -50,6 +50,8 @@ pub enum SkipReason {
     Excluded,
     /// An ignored file that was copied in for the task's use only.
     Included,
+    /// A folder the task shares with the project, or what replaced it.
+    Linked,
     /// The folder is marked as a cache (`CACHEDIR.TAG`).
     Cache,
     /// The name or link target is not UTF-8.
@@ -118,20 +120,23 @@ struct Walk<'a> {
     rules: &'a Rules,
     include: &'a Gitignore,
     known: &'a BTreeMap<String, bool>,
+    linked: &'a [String],
     scan: Scan,
     bytes: u64,
 }
 
 /// Lists the project files in `root`: everything not ignored, and every path in
 /// `known` (tracked by git, or part of the snapshot this one follows) that is
-/// still there. New files that match `include` are task-only copies.
+/// still there. New files that match `include` are task-only copies. Nothing at
+/// or in a path of `linked` counts, whatever the rules say.
 pub(crate) fn scan(
     root: &Root,
     rules: &Rules,
     include: &Gitignore,
     known: &BTreeMap<String, bool>,
+    linked: &[String],
 ) -> Result<Scan> {
-    let mut walk = Walk { rules, include, known, scan: Scan::default(), bytes: 0 };
+    let mut walk = Walk { rules, include, known, linked, scan: Scan::default(), bytes: 0 };
     walk.folder(root.dir(), "", &mut Vec::new())?;
     walk.known(root)?;
     walk.scan.files.sort_by(|a, b| a.path.cmp(&b.path));
@@ -165,6 +170,10 @@ impl Walk<'_> {
             };
             let path = join(folder, &name);
             if folder.is_empty() && (name == ".git" || name.eq_ignore_ascii_case(STAGE_DIR)) {
+                continue;
+            }
+            if self.linked.iter().any(|folder| within(folder, &path)) {
+                self.skip(path, SkipReason::Linked);
                 continue;
             }
             if self.ignored(&path, kind.is_dir(), ignores) {
@@ -260,7 +269,11 @@ impl Walk<'_> {
 
     fn known(&mut self, root: &Root) -> Result<()> {
         let found: BTreeSet<String> = self.scan.files.iter().map(|entry| entry.path.clone()).collect();
-        let missing: Vec<&String> = self.known.keys().filter(|path| !found.contains(*path)).collect();
+        let missing: Vec<&String> = self
+            .known
+            .keys()
+            .filter(|path| !found.contains(*path) && !self.linked.iter().any(|folder| within(folder, path)))
+            .collect();
         if missing.is_empty() {
             return Ok(());
         }
@@ -286,7 +299,7 @@ impl Walk<'_> {
 }
 
 /// Whether every part of `path` is spelled as its folder lists it.
-fn listed(root: &Root, path: &str, listings: &mut BTreeMap<String, BTreeSet<OsString>>) -> bool {
+pub(crate) fn listed(root: &Root, path: &str, listings: &mut BTreeMap<String, BTreeSet<OsString>>) -> bool {
     let ends = path.match_indices('/').map(|(at, _)| at).chain([path.len()]);
     let mut start = 0;
     for end in ends {
@@ -317,8 +330,9 @@ pub(crate) fn left_out(
     include: &Gitignore,
     known: &BTreeMap<String, bool>,
     path: &str,
+    is_dir: bool,
 ) -> bool {
-    let mut walk = Walk { rules, include, known, scan: Scan::default(), bytes: 0 };
+    let mut walk = Walk { rules, include, known, linked: &[], scan: Scan::default(), bytes: 0 };
     if known.contains_key(path) {
         return false;
     }
@@ -334,7 +348,7 @@ pub(crate) fn left_out(
             }
         }
     }
-    walk.ignored(path, false, &ignores)
+    walk.ignored(path, is_dir, &ignores)
 }
 
 fn read_ignore(dir: &Dir, folder: &str) -> Option<Gitignore> {
@@ -355,7 +369,7 @@ fn is_cache(dir: &Dir) -> bool {
 }
 
 /// Ignored files that match `include`, for copying into a task folder.
-pub(crate) fn included(root: &Root, include: &Gitignore, files: &[Entry]) -> Result<Vec<String>> {
+pub(crate) fn included(root: &Root, include: &Gitignore, files: &[Entry], linked: &[String]) -> Result<Vec<String>> {
     if include.num_ignores() == 0 {
         return Ok(Vec::new());
     }
@@ -369,6 +383,9 @@ pub(crate) fn included(root: &Root, include: &Gitignore, files: &[Entry]) -> Res
                 continue;
             }
             let path = join(&folder, &name);
+            if linked.iter().any(|folder| within(folder, &path)) {
+                continue;
+            }
             if kind.is_dir() {
                 if let Ok(child) = dir.open_dir_nofollow(&name) {
                     folders.push((child, path));

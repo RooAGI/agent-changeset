@@ -209,6 +209,74 @@ fn discard() {
     );
 }
 
+/// Whatever is interrupted, the project's side of a link is not touched, and a
+/// task has either all of its links or does not exist.
+mod links {
+    use super::*;
+
+    fn store(fixture: &Fixture) -> Result<Store> {
+        let mut options = fixture.options();
+        options.link = vec!["node_modules".into(), "web/node_modules".into()];
+        Store::open(options)
+    }
+
+    fn dependencies(fixture: &Fixture) {
+        for path in [".gitignore", "node_modules/p/i.js", "web/node_modules/q/i.js"] {
+            write(&fixture.project, path, "node_modules/\n");
+        }
+    }
+
+    fn intact(fixture: &Fixture, step: usize) {
+        let wanted = self::fixture();
+        dependencies(&wanted);
+        assert_eq!(tree(&fixture.project), tree(&wanted.project), "step {step}");
+    }
+
+    fn linked(task: &Changeset, step: usize) {
+        for path in ["node_modules", "web/node_modules"] {
+            assert!(task.root().join(path).is_symlink(), "step {step}: {path}");
+        }
+        assert!(task.capture().unwrap().changes.is_empty(), "step {step}");
+    }
+
+    #[test]
+    fn begin_with_links() {
+        at_every_step(
+            dependencies,
+            |fixture, ()| store(fixture)?.begin("t").map(drop),
+            |fixture, step| {
+                let store = store(fixture).unwrap();
+                intact(fixture, step);
+                let task = store.get("t").or_else(|_| store.begin("t")).unwrap_or_else(|e| panic!("step {step}: {e}"));
+                linked(&task, step);
+                task.discard().unwrap();
+                intact(fixture, step);
+            },
+        );
+    }
+
+    #[test]
+    fn discard_with_links() {
+        at_every_step(
+            |fixture| {
+                dependencies(fixture);
+                store(fixture).unwrap().begin("t").unwrap()
+            },
+            |_, task| task.discard(),
+            |fixture, step| {
+                let store = store(fixture).unwrap();
+                intact(fixture, step);
+                if let Ok(task) = store.get("t") {
+                    linked(&task, step);
+                    task.discard().unwrap();
+                }
+                assert!(store.list().unwrap().is_empty());
+                intact(fixture, step);
+            },
+        );
+    }
+}
+
 /// The person edits a file between the crash and the restart. That edit must
 /// survive whatever recovery decides.
 #[test]

@@ -1,5 +1,5 @@
 use crate::error::Context;
-use crate::fsx::{self, FileState, Root};
+use crate::fsx::{self, Copied, FileState, Root};
 use crate::git::{self, Blob, BlobKind, Git, UserRepo};
 use crate::history::{self, Action, Actor, FileChange, HistoryOptions, HistoryQuery, Log, Record, Seen};
 use crate::land::{blob_state, Applied, Changed, Direction, Lander, New, Plan, Recovery};
@@ -501,7 +501,7 @@ impl Store {
                     Err(Error::Io { source, .. }) if source.kind() == ErrorKind::NotFound => state,
                     Err(e) => return Err(e),
                 };
-                if self.inner.git.tree_of(&state.base)? != self.inner.git.tree_of(&state.task)? {
+                if !self.inner.git.same_tree(&state.base, &state.task)? {
                     unlanded.push(state.id);
                 }
             }
@@ -873,28 +873,25 @@ impl Inner {
         failpoint::hit()?;
         let task = Root::open(&state.root).context(|| "open the task folder".into())?;
         let copying = |path: &str| format!("copy {path} to the task folder");
-        let mut copied = Vec::with_capacity(files.len());
-        for entry in files {
-            // Files deleted since they were listed are simply not there.
-            if fsx::copy_entry(project, &entry.path, &task).context(|| copying(&entry.path))? {
-                copied.push(entry);
-            }
-        }
-        // The base is the copy itself, so the two cannot disagree. A file may
-        // have become a link, or stopped being one, between the two steps.
-        for entry in &mut copied {
-            entry.link = task
-                .state_shallow(&entry.path)
-                .context(|| copying(&entry.path))?
-                .is_some_and(|meta| meta.is_symlink());
-        }
+        let copy = |paths: &[&str], read_ahead| {
+            fsx::copy_all(project, paths, &task, read_ahead)
+                .map_err(|(path, source)| Error::Io { context: copying(&path), source })
+        };
+        let paths: Vec<&str> = files.iter().map(|entry| entry.path.as_str()).collect();
+        let kinds = copy(&paths, true)?;
+        // The base is the copy itself, so the two cannot disagree. Files deleted
+        // since they were listed are simply not there.
+        let copied: Vec<Entry> = files
+            .into_iter()
+            .zip(kinds)
+            .filter(|(_, kind)| *kind != Copied::Nothing)
+            .map(|(entry, kind)| Entry { path: entry.path, link: kind == Copied::Link })
+            .collect();
         let import = reference(&state.id, "import");
         let base = retry(|| self.git.snapshot(&task, &copied, &import, None, &tracked))?;
         self.keep(&state.id, &base)?;
         self.notice(project, &base)?;
-        for path in included {
-            fsx::copy_entry(project, &path, &task).context(|| copying(&path))?;
-        }
+        copy(&included.iter().map(String::as_str).collect::<Vec<_>>(), false)?;
         // Files a power cut emptied would look like changes made by the task.
         let parent = self.workspaces.parent().unwrap_or(&self.workspaces);
         fsx::flush_tree(&state.root, parent).context(|| "flush the task folder".into())?;
@@ -928,9 +925,11 @@ impl Inner {
     fn capture(&self, mut state: ChangesetState) -> Result<(ChangesetState, Vec<Skipped>)> {
         let task = Root::open(&state.root).context(|| "open the task folder".into())?;
         let mut known = self.git.paths(&state.base)?;
-        known.extend(self.git.paths(&state.task)?);
-        let (commit, skipped) = self.record(&task, &state, known)?;
-        if self.git.tree_of(&commit)? != self.git.tree_of(&state.task)? {
+        if state.task != state.base {
+            known.extend(self.git.paths(&state.task)?);
+        }
+        let (commit, skipped) = self.record(&task, &state, self.user_repo()?.as_ref(), known)?;
+        if !self.git.same_tree(&commit, &state.task)? {
             state.task = commit;
             state.merged = None;
             if state.status != Status::Conflicted {
@@ -949,7 +948,7 @@ impl Inner {
             known.extend(repo.tracked()?);
         }
         let project = self.project()?;
-        let now = self.record(&project, state, known)?.0;
+        let now = self.record(&project, state, repo.as_ref(), known)?.0;
         self.notice(&project, &now)?;
         Ok(now)
     }
@@ -958,9 +957,10 @@ impl Inner {
         &self,
         root: &Root,
         state: &ChangesetState,
+        repo: Option<&UserRepo>,
         known: BTreeMap<String, bool>,
     ) -> Result<(String, Vec<Skipped>)> {
-        let rules = self.rules(self.user_repo()?.as_ref())?;
+        let rules = self.rules(repo)?;
         let include = scan::compile_include(&state.include)?;
         let (commit, skipped) = retry(|| {
             let Scan { files, skipped } = scan::scan(root, &rules, &include, &known)?;

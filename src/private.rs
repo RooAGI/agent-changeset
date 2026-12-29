@@ -248,7 +248,12 @@ impl Copier<'_> {
     /// the task's version of its target, if there is one, or to the same place.
     fn link(&self, target: &str, path: &str, to: &Root, name: &str) -> io::Result<()> {
         let folder = self.project.path.join(parent(path).unwrap_or_default());
-        let real = plain(&folder.join(target.strip_prefix(r"\\?\").unwrap_or(target)));
+        let mut real = plain(&folder.join(target.strip_prefix(r"\\?\").unwrap_or(target)));
+        if !real.starts_with(&self.project.path) {
+            // It may name the project's folder in another way, such as by a short
+            // name of Windows or through a link.
+            real = fsx::canonical(&real).ok().filter(|end| end.starts_with(&self.project.path)).unwrap_or(real);
+        }
         let mut leads_to = real.clone();
         if let Ok(inside) = real.strip_prefix(&self.project.path) {
             let names: Option<Vec<&str>> = inside.iter().map(|name| name.to_str()).collect();

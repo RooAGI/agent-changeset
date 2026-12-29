@@ -375,6 +375,10 @@ fn a_private_copy_is_the_tasks_own() {
         link_folder(&neighbor, &project.join("node_modules/pkg/out"));
         link_inside(project, "node_modules/pkg/source", "web");
         link_inside(project, "node_modules/pkg/beside", "node_modules/react");
+        // By another name of the project's folder.
+        let alias = fixture.temp.path().join("alias");
+        link_folder(project, &alias);
+        link_folder(&alias.join("node_modules/react"), &project.join("node_modules/pkg/alias"));
         let before = tree(project);
 
         let mut link = vec!["node_modules"];
@@ -402,6 +406,7 @@ fn a_private_copy_is_the_tasks_own() {
             assert_eq!(read(root, "node_modules/a/index.js"), "task a\n");
             write(root, "node_modules/react/index.js", "task react\n");
             assert_eq!(read(root, "node_modules/pkg/beside/index.js"), "task react\n");
+            assert_eq!(read(root, "node_modules/pkg/alias/index.js"), "task react\n");
         } else {
             write(root, "web/b.txt", "task b\n");
             assert_eq!(read(root, "node_modules/pkg/source/b.txt"), "task b\n");

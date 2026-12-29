@@ -115,7 +115,7 @@ pub(crate) fn sensitive(path: &str, link_target: Option<&str>) -> Option<Sensiti
     None
 }
 
-fn leads_outside(path: &str, target: &str) -> bool {
+pub(crate) fn leads_outside(path: &str, target: &str) -> bool {
     let target = if cfg!(windows) { target.replace('\\', "/") } else { target.to_string() };
     if target.starts_with('/') || (cfg!(windows) && target.contains(':')) {
         return true;

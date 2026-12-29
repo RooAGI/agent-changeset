@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { execFileSync, execSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -124,4 +125,31 @@ test('shares folders with the project', async (t) => {
   assert.deepEqual({ changes, skipped }, { changes: [], skipped: [{ path: 'node_modules', reason: 'linked' }] })
   await task.discard()
   assert.ok(existsSync(join(project, 'node_modules', 'x.js')))
+})
+
+test('a task runs its own version of packages that npm linked', async (t) => {
+  const { project, options } = fixture(t)
+  const put = (root, path, text) => {
+    mkdirSync(join(root, path, '..'), { recursive: true })
+    writeFileSync(join(root, path), text)
+  }
+  const code = (from) => `#!/usr/bin/env node\nmodule.exports = '${from}'\nif (require.main === module) console.log('${from}')\n`
+  put(project, '.gitignore', 'node_modules/\n')
+  put(project, 'package.json', JSON.stringify({ name: 'root', private: true, workspaces: ['packages/*'] }))
+  put(project, 'packages/a/package.json', JSON.stringify({ name: '@s/a', version: '1.0.0', main: 'a.js', bin: { 'run-a': 'a.js' } }))
+  put(project, 'packages/a/a.js', code('project'))
+  put(project, 'packages/b/package.json', JSON.stringify({ name: 'b', version: '1.0.0', dependencies: { '@s/a': '1.0.0' } }))
+  put(project, 'packages/b/b.js', "console.log(require('@s/a'))\n")
+  execSync('npm install --offline --no-audit --no-fund', { cwd: project })
+
+  const store = await Store.open({ ...options, link: ['node_modules'] })
+  const task = await store.begin('t')
+  put(task.root, 'packages/a/a.js', code('task'))
+  const b = (root) => execFileSync(process.execPath, ['packages/b/b.js'], { cwd: root, encoding: 'utf8' }).trim()
+  const command = (root) => execSync('npx --no-install run-a', { cwd: root, encoding: 'utf8' }).trim()
+  assert.deepEqual([b(task.root), command(task.root)], ['task', 'task'])
+  assert.deepEqual([b(project), command(project)], ['project', 'project'])
+  assert.deepEqual((await task.capture()).changes.map(({ path }) => path), ['packages/a/a.js'])
+  await task.discard()
+  assert.equal(b(project), 'project')
 })

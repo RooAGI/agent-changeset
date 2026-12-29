@@ -33,17 +33,6 @@ fn refused(fixture: &Fixture, link: &str) -> String {
     error.to_string()
 }
 
-#[cfg(unix)]
-fn link_folder(target: &Path, link: &Path) {
-    std::os::unix::fs::symlink(target, link).unwrap();
-}
-
-#[cfg(windows)]
-fn link_folder(target: &Path, link: &Path) {
-    let done = std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(link).arg(target).output().unwrap();
-    assert!(done.status.success(), "{done:?}");
-}
-
 /// Removes a link, not what it leads to.
 fn unlink(link: &Path) {
     if cfg!(windows) { fs::remove_dir(link) } else { fs::remove_file(link) }.unwrap();
@@ -291,4 +280,74 @@ fn tasks_with_different_links_do_not_invent_history() {
     let deleted: Vec<_> = outside.iter().flat_map(|r| &r.changes).filter(|c| c.kind == ChangeKind::Deleted).collect();
     assert!(deleted.is_empty(), "{deleted:?}");
     assert!(outside.len() <= 1, "{outside:#?}");
+}
+
+/// A project of packages that use each other, as npm, pnpm and Yarn set it up.
+fn workspace() -> Fixture {
+    let fixture = Fixture::git(&[
+        (".gitignore", "node_modules/\nbuilt/\n"),
+        ("packages/a/index.js", "project a\n"),
+        ("packages/b/index.js", "project b\n"),
+        ("built/c/index.js", "built c\n"),
+        ("packages/a/node_modules/old/index.js", "old\n"),
+        ("node_modules/react/index.js", "react\n"),
+        ("node_modules/.package-lock.json", "{}\n"),
+        ("node_modules/.bin/tool", "tool\n"),
+        ("node_modules/@s/plain/index.js", "plain\n"),
+        ("node_modules/.store/deep/index.js", "deep\n"),
+    ]);
+    let project = &fixture.project;
+    for (link, target) in [
+        ("node_modules/a", "packages/a"),
+        ("node_modules/@s/b", "packages/b"),
+        ("node_modules/c", "built/c"),
+        ("node_modules/deep", "node_modules/.store/deep"),
+    ] {
+        link_inside(project, link, target);
+    }
+    #[cfg(unix)]
+    std::os::unix::fs::symlink("../a/index.js", project.join("node_modules/.bin/a")).unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink("../packages/gone", project.join("node_modules/gone")).unwrap();
+    fixture
+}
+
+#[test]
+fn a_task_uses_its_own_version_of_the_projects_packages() {
+    let fixture = workspace();
+    let before = tree(&fixture.project);
+    let store = store(&fixture, &["node_modules", "packages/a/node_modules"]);
+    let task = store.begin("t").unwrap();
+    let root = task.root();
+    assert_eq!(task.info().unwrap().linked, ["node_modules", "packages/a/node_modules"]);
+    write(root, "packages/a/index.js", "task a\n");
+    write(root, "packages/b/index.js", "task b\n");
+    for (path, text) in [
+        ("node_modules/a/index.js", "task a\n"),
+        ("node_modules/@s/b/index.js", "task b\n"),
+        ("node_modules/a/node_modules/old/index.js", "old\n"),
+        ("node_modules/@s/plain/index.js", "plain\n"),
+        ("node_modules/react/index.js", "react\n"),
+        ("node_modules/deep/index.js", "deep\n"),
+        // The task has no copy of this one, because git ignores it.
+        ("node_modules/c/index.js", "built c\n"),
+        ("node_modules/.package-lock.json", "{}\n"),
+        ("node_modules/.bin/tool", "tool\n"),
+        #[cfg(unix)]
+        ("node_modules/.bin/a", "task a\n"),
+    ] {
+        assert_eq!(read(root, path), text, "{path}");
+    }
+    // Dependencies are links, not copies; and a file is the task's own.
+    assert!(is_link(root, "node_modules/react") && is_link(root, "node_modules/@s/plain"));
+    write(root, "node_modules/.package-lock.json", "task\n");
+    assert_eq!(tree(&fixture.project), before);
+
+    write(root, "node_modules/new/index.js", "new\n");
+    write(root, ".gitignore", "");
+    assert_eq!(land(&task), [".gitignore", "packages/a/index.js", "packages/b/index.js"]);
+    assert!(!fixture.project.join("node_modules/new").exists());
+    task.discard().unwrap();
+    assert_eq!(read(&fixture.project, "node_modules/react/index.js"), "react\n");
+    assert_eq!(read(&fixture.project, "packages/a/index.js"), "task a\n");
 }

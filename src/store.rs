@@ -2,6 +2,7 @@ use crate::error::Context;
 use crate::fsx::{self, Copied, FileState, Root};
 use crate::git::{self, Blob, BlobKind, Git, UserRepo};
 use crate::history::{self, Action, Actor, FileChange, HistoryOptions, HistoryQuery, Log, Record, Seen};
+use crate::links;
 use crate::land::{blob_state, Applied, Changed, Direction, Lander, New, Plan, Recovery};
 use crate::path::{self, Sensitive, STAGE_DIR};
 use crate::scan::{self, Entry, Limits, Rules, Scan, Skipped};
@@ -925,8 +926,7 @@ impl Inner {
         copy(&included.iter().map(String::as_str).collect::<Vec<_>>(), false)?;
         // Last, so that nothing above can write through one.
         for path in &state.linked {
-            fsx::link_folder(&self.root.join(path), &task, path).context(|| format!("link {path}"))?;
-            failpoint::hit()?;
+            links::link(project, &task, path, &state.linked)?;
         }
         // Files a power cut emptied would look like changes made by the task.
         let parent = self.workspaces.parent().unwrap_or(&self.workspaces);

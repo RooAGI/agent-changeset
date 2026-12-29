@@ -108,3 +108,22 @@ pub fn sha256(text: &str) -> String {
     use sha2::Digest;
     sha2::Sha256::digest(text).iter().map(|byte| format!("{byte:02x}")).collect()
 }
+
+#[cfg(unix)]
+pub fn link_folder(target: &Path, link: &Path) {
+    std::os::unix::fs::symlink(target, link).unwrap();
+}
+
+#[cfg(windows)]
+pub fn link_folder(target: &Path, link: &Path) {
+    let done = std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(link).arg(target).output().unwrap();
+    assert!(done.status.success(), "{done:?}");
+}
+
+/// A link between two folders of `root`, the way package managers make it:
+/// relative, but on Windows a junction.
+pub fn link_inside(root: &Path, link: &str, target: &str) {
+    let up = "../".repeat(link.split('/').count() - 1);
+    let target = if cfg!(windows) { root.join(target) } else { PathBuf::from(up + target) };
+    link_folder(&target, &root.join(link));
+}

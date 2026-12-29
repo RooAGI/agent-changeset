@@ -224,19 +224,31 @@ mod links {
         for path in [".gitignore", "node_modules/p/i.js", "web/node_modules/q/i.js"] {
             write(&fixture.project, path, "node_modules/\n");
         }
+        // A package of the project, so the folder is linked entry by entry.
+        write(&fixture.project, "packages/a/i.js", "a\n");
+        link_inside(&fixture.project, "node_modules/a", "packages/a");
     }
 
     fn intact(fixture: &Fixture, step: usize) {
         let wanted = self::fixture();
         dependencies(&wanted);
-        assert_eq!(tree(&fixture.project), tree(&wanted.project), "step {step}");
+        let files = |fixture: &Fixture| {
+            let mut files = tree(&fixture.project);
+            // Absolute on Windows, so not the same in both.
+            files.retain(|_, text| !text.starts_with("-> "));
+            files
+        };
+        assert_eq!(files(fixture), files(&wanted), "step {step}");
+        assert_eq!(read(&fixture.project, "node_modules/a/i.js"), "a\n", "step {step}");
     }
 
     fn linked(task: &Changeset, step: usize) {
-        for path in ["node_modules", "web/node_modules"] {
+        for path in ["node_modules/a", "node_modules/p", "web/node_modules"] {
             assert!(task.root().join(path).is_symlink(), "step {step}: {path}");
         }
         assert!(task.capture().unwrap().changes.is_empty(), "step {step}");
+        write(task.root(), "packages/a/i.js", "task\n");
+        assert_eq!(read(task.root(), "node_modules/a/i.js"), "task\n", "step {step}");
     }
 
     #[test]

@@ -310,19 +310,23 @@ pub(crate) fn make_link(dir: &Dir, target: &str, name: &str) -> io::Result<()> {
     }
 }
 
-/// Makes `path` a link to a folder. The target is an absolute path. Only for
+/// Makes `path` a link to a folder, or to a file. The target is an absolute path. Only for
 /// folders that no task uses yet: on Windows it goes by path, not by handle.
-pub(crate) fn link_folder(target: &Path, root: &Root, path: &str) -> io::Result<()> {
+pub(crate) fn link_to(target: &Path, is_dir: bool, root: &Root, path: &str) -> io::Result<()> {
     let Some((dir, name)) = root.make_parent(path)? else {
         return Err(io::Error::new(ErrorKind::AlreadyExists, "a file is where a folder should go"));
     };
     #[cfg(unix)]
     {
+        let _ = is_dir;
         dir.symlink_contents(target, name)
     }
     // A symlink needs a special right there; a junction does not.
     #[cfg(windows)]
     {
+        if !is_dir {
+            return std::os::windows::fs::symlink_file(target, root.path.join(path));
+        }
         let _ = (dir, name);
         junction::create(target, root.path.join(path))
     }

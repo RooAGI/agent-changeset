@@ -98,8 +98,19 @@ takes no time or space:
 - An entry the project does not have is passed over. `info()` lists `linked` and
   `missing` folders.
 - Whatever a task puts in place of the link is never captured or landed.
-- In a workspace with several packages, `node_modules/a` may lead to the project's
-  own `packages/a`. The task then uses the project's version of `a`, not its own.
+
+**Packages that use each other.** In a workspace, npm, pnpm, Yarn and Bun make
+`node_modules/a` a link to the project's own `packages/a`. The task must use its
+version of `a`, not the project's. So if a listed folder holds such links, directly
+or in an `@scope`, the task gets a real folder with a link for each entry, and those
+to the project's packages lead to the task's.
+
+- List each package's own `node_modules` too, such as `packages/a/node_modules`.
+- Packages added to the project later do not appear in tasks that have begun.
+- A package that git ignores, or a dependency that itself needs one of your packages,
+  still uses the project's version.
+- So does a Python environment with your project installed as editable (`pip install
+  -e`): it names the project's folder. Give such a task its own environment.
 
 `capture` reports files that a task made but that were left out, with the reason,
 under `skipped`.

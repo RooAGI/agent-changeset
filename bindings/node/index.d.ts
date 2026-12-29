@@ -162,7 +162,7 @@ export interface ChangesetInfo {
   worktree: boolean
   /** Folders the task shares with the project. */
   linked: string[]
-  /** Folders of the `link` option that the project did not have. */
+  /** Folders that were to be linked, but had no source or no place in the task. */
   missing: string[]
   conflicts: Conflict[]
   can_undo: boolean
@@ -209,6 +209,11 @@ export class Changeset {
   capture(): Promise<{ changes: Change[]; skipped: Skipped[] }>
   /** Combines the task's changes with the project as it is now, in the task folder. */
   merge(): Promise<Clean | Conflicts>
+  /**
+   * Links more folders, as the `link` option does; such as dependencies installed
+   * since. Does nothing where the task already has something.
+   */
+  link(folders: string[]): Promise<void>
   /**
    * Replaces links to folders of the `link` option with copies of the task's own,
    * so that it can write to them; to install packages, for example. They never land.

@@ -79,7 +79,8 @@ task folder and never come back, even if the task edits the ignore rules.
 Folders in `link` are links to the project's own, by absolute path (on Windows,
 junctions), made after the
 base snapshot. The paths are kept with the changeset, and nothing at or in them is
-read into a snapshot, whatever the task puts there. Where disks ignore letter case,
+read into a snapshot, whatever the task puts there. `link` adds paths to a
+task that has begun, and saves them before it makes the links. Where disks ignore letter case,
 so does this rule. A folder that holds links to the project's own packages, as in an npm
 workspace, is made in the task with a link for each entry instead, so that the task
 uses its own version of those packages. State with links has version 2, which 0.1.x refuses to read; it

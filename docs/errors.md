@@ -14,6 +14,7 @@ and languages. In Rust, `Error::code()` returns it.
 | `unlanded_work` | deleting the store would lose work | land or discard it, or use `force` |
 | `exists`, `not_found` | a changeset has this id, or none has | |
 | `invalid_id` | not a valid changeset id | use 1 to 64 letters, digits, `-`, `_` or `.` |
+| `cannot_link` | a folder of `link` holds project files, or is not a folder | leave the folder in `paths` out |
 | `invalid_path` | a path that cannot be used, such as one inside `.git` | |
 | `invalid_options` | a setting or argument is wrong or unknown | |
 | `unsupported` | the project has submodules or nested repositories | work in it one task at a time |

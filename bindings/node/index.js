@@ -48,6 +48,9 @@ export class Changeset {
   capture() {
     return call(() => this.#native.capture())
   }
+  link(folders) {
+    return call(() => this.#native.link(folders))
+  }
   makePrivate(folders) {
     return call(() => this.#native.makePrivate(folders))
   }

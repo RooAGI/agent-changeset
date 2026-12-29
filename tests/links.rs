@@ -15,7 +15,7 @@ const FILES: &[(&str, &str)] = &[
     ("node_modules/pkg/index.js", "pkg\n"),
     ("web/node_modules/dep/index.js", "dep\n"),
 ];
-const LINKS: &[&str] = &["node_modules", "web/node_modules"];
+const LINKS: &[&str; 2] = &["node_modules", "web/node_modules"];
 
 fn store(fixture: &Fixture, link: &[&str]) -> Store {
     let mut options = fixture.options();
@@ -26,7 +26,8 @@ fn store(fixture: &Fixture, link: &[&str]) -> Store {
 fn refused(fixture: &Fixture, link: &str) -> String {
     let store = store(fixture, &[link]);
     let error = store.begin("t").err().unwrap_or_else(|| panic!("{link} was linked"));
-    assert_eq!(error.code(), "unsupported", "{error}");
+    assert_eq!(error.code(), "cannot_link", "{error}");
+    assert_eq!(json::error_paths(&error), Some(&[link.to_string()][..]));
     assert!(store.list().unwrap().is_empty());
     let left = |folder: &str| tree(&fixture.temp.path().join("data").join(folder)).into_keys().filter(|p| p.contains("/t")).count();
     assert_eq!(left("workspaces"), 0, "nothing is left behind");
@@ -438,7 +439,7 @@ fn copies_only_the_projects_folder() {
     unlink(&root.join("node_modules"));
     // The task cannot send the copy, or its removal, somewhere else.
     fs::create_dir_all(root.join(".agent-changeset")).unwrap();
-    link_folder(&secret, &root.join(".agent-changeset/private copies"));
+    link_folder(&secret, &root.join(".agent-changeset/linked folders"));
     task.make_private(&["node_modules".into()]).unwrap();
     assert_eq!(read(root, "node_modules/pkg/index.js"), "pkg\n");
     assert_eq!(tree(&secret), [("key".to_string(), "secret\n".to_string())].into());
@@ -446,4 +447,60 @@ fn copies_only_the_projects_folder() {
     for path in ["api/node_modules", "web", "../x", ""] {
         assert_eq!(task.make_private(&[path.into()]).unwrap_err().code(), "invalid_path", "{path:?}");
     }
+}
+
+#[test]
+fn links_folders_that_appear_after_the_task_began() {
+    let fixture = Fixture::git(&FILES[..3]);
+    let project = &fixture.project;
+    let folders = LINKS.map(String::from);
+    let store = store(&fixture, &[]);
+    let task = store.begin("t").unwrap();
+    let root = task.root();
+    task.link(&folders).unwrap();
+    assert_eq!(task.info().unwrap().missing, folders);
+    write(root, "a.txt", "task\n");
+    write(root, "web/node_modules/own.js", "own\n");
+
+    write(project, "node_modules/pkg/index.js", "pkg\n");
+    write(project, "web/node_modules/dep/index.js", "dep\n");
+    let before = tree(project);
+    for _ in 0..2 {
+        task.link(&folders).unwrap();
+        let info = task.info().unwrap();
+        assert_eq!((info.linked, info.missing), (vec![folders[0].clone()], vec![folders[1].clone()]));
+        assert_eq!(read(root, "node_modules/pkg/index.js"), "pkg\n");
+        assert_eq!(read(root, "web/node_modules/own.js"), "own\n", "what the task made stays");
+    }
+    assert!(is_link(root, "node_modules") && !root.join(".agent-changeset").exists());
+    // A link the task deleted comes back.
+    unlink(&root.join("node_modules"));
+    task.link(&folders).unwrap();
+    assert!(is_link(root, "node_modules"));
+
+    write(root, "src/new.rs", "new\n");
+    task.capture().unwrap();
+    write(project, "src/mine.rs", "mine\n");
+    for path in ["src", "a.txt"] {
+        assert_eq!(task.link(&[path.into()]).unwrap_err().code(), "cannot_link", "{path}");
+    }
+    assert_eq!(task.link(&["node_modules/pkg".into()]).unwrap_err().code(), "invalid_options");
+    fs::remove_dir_all(project.join("src")).unwrap();
+    write(root, ".gitignore", "");
+    fs::remove_file(root.join("web/node_modules/own.js")).unwrap();
+    assert_eq!(tree(project), before);
+    assert_eq!(land(&task), [".gitignore", "a.txt", "src/new.rs"]);
+}
+
+#[test]
+fn build_output_gets_no_links() {
+    let mut files = FILES.to_vec();
+    files.push(("dist/app/node_modules/dep/index.js", "built\n"));
+    files[0] = (".gitignore", "node_modules/\ndist/\n");
+    let fixture = Fixture::git(&files);
+    let store = store(&fixture, &["node_modules", "dist/app/node_modules"]);
+    let task = store.begin("t").unwrap();
+    let info = task.info().unwrap();
+    assert_eq!((info.linked, info.missing), (vec!["node_modules".to_string()], vec!["dist/app/node_modules".to_string()]));
+    assert!(!task.root().join("dist").exists());
 }

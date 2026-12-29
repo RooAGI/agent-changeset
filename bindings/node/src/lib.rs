@@ -193,6 +193,12 @@ impl Changeset {
     }
 
     #[napi]
+    pub async fn link(&self, folders: Vec<String>) -> Result<()> {
+        let changeset = self.inner.clone();
+        run(move || changeset.link(&folders)).await
+    }
+
+    #[napi]
     pub async fn make_private(&self, folders: Vec<String>) -> Result<()> {
         let changeset = self.inner.clone();
         run(move || changeset.make_private(&folders)).await

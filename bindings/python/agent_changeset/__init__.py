@@ -94,6 +94,13 @@ class Changeset:
         """
         return self._native.merge()
 
+    def link(self, folders: Iterable[str]) -> None:
+        """Links more folders, as the ``link`` option does; such as dependencies installed since.
+
+        Does nothing where the task already has something.
+        """
+        self._native.link(_paths(folders))
+
     def make_private(self, folders: Iterable[str]) -> None:
         """Replaces links to folders of ``link`` with copies of the task's own.
 

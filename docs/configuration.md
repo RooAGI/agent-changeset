@@ -93,10 +93,11 @@ takes no time or space:
 - Entries are exact paths, not patterns.
 - On Windows the link is a junction, which needs no special rights. It cannot lead
   to a network drive, so `begin` fails there.
-- `begin` fails with `unsupported` if an entry is not a folder, holds files git
-  tracks, or is not ignored, because the task's changes to it would be lost.
-- An entry the project does not have is passed over. `info()` lists `linked` and
-  `missing` folders.
+- `begin` fails with `cannot_link`, and names the entry, if it is not a folder, holds
+  files git tracks, or is not ignored, because the task's changes to it would be lost.
+- An entry is passed over if the project does not have it, or if the task does not
+  have the folder around it, as in build output. `info()` lists `linked` and `missing`
+  folders. If dependencies are installed later, `link(folders)` adds them to a task.
 - Whatever a task puts in place of the link is never captured or landed.
 
 **Tasks that install packages** need a folder of their own. Replace the link with a

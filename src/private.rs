@@ -7,15 +7,15 @@
 use crate::error::Context;
 use crate::fsx::{self, Copied, Parent, Root};
 use crate::path::{parent, within, STAGE_DIR};
-use crate::{failpoint, Error, Result};
+use crate::{failpoint, links, Error, Result};
 use cap_fs_ext::DirExt;
 use cap_std::fs::Dir;
 use std::io::{self, ErrorKind};
 use std::path::{Component, Path, PathBuf};
 
-/// Where copies are prepared, in the staging folder. A space keeps it apart from
+/// Where links and copies are prepared, in the staging folder. A space keeps it apart from
 /// the ids of changesets.
-const PRIVATE: &str = "private copies";
+const PRIVATE: &str = "linked folders";
 const NEW: &str = "new";
 /// Links on their way out, by path, to put back if the copy did not arrive.
 const OLD: &str = "old";
@@ -26,22 +26,33 @@ pub(crate) fn make(project: &Root, task: &Root, folders: &[&String], linked: &[S
     for folder in folders {
         links.extend(links_to_project(project, task, folder).context(|| format!("read {folder}"))?);
     }
-    if links.is_empty() {
+    let copier = Copier { project, task, linked };
+    bring(task, &links, |path, new| copier.copy(path, new))
+}
+
+/// Links `folders`, at whose paths the task has nothing yet.
+pub(crate) fn link(project: &Root, task: &Root, folders: &[String], linked: &[String]) -> Result<()> {
+    bring(task, folders, |path, new| links::link(project, task, new, path, linked))
+}
+
+/// Prepares what belongs at `paths` in a staging folder, then moves it there, so
+/// that an interruption leaves nothing half made.
+fn bring(task: &Root, paths: &[String], prepare: impl Fn(&str, &Root) -> Result<()>) -> Result<()> {
+    if paths.is_empty() {
         return Ok(());
     }
-    let what = || "prepare private copies".to_string();
+    let what = || "prepare linked folders".to_string();
     let stage = task.make_folder(&format!("{STAGE_DIR}/{PRIVATE}")).context(what)?;
     let new = stage.make_folder(NEW).context(what)?;
-    let copier = Copier { project, task, linked };
-    for link in &links {
-        copier.copy(link, &new)?;
+    for path in paths {
+        prepare(path, &new)?;
         failpoint::hit()?;
     }
-    fsx::flush_tree(&new.path, &task.path).context(|| "flush private copies".into())?;
+    fsx::flush_tree(&new.path, &task.path).context(|| "flush linked folders".into())?;
     failpoint::hit()?;
-    for path in &links {
-        let what = || format!("make {path} private");
-        // Missing if the task deleted the link.
+    for path in paths {
+        let what = || format!("put {path} in place");
+        // There is none to replace if the task deleted it, or is to get one.
         if task.state_shallow(path).context(what)?.is_some() {
             move_new(task, path, &stage, &format!("{OLD}/{path}")).context(what)?;
         }
@@ -50,12 +61,14 @@ pub(crate) fn make(project: &Root, task: &Root, folders: &[&String], linked: &[S
         failpoint::hit()?;
         task.sync_dir(parent(path));
     }
+    // Windows does not delete folders that are open.
+    drop((stage, new));
     settle(task)
 }
 
 /// Puts back links whose copy did not arrive, and removes the staging folder.
 pub(crate) fn settle(task: &Root) -> Result<()> {
-    let what = || "clean up private copies".to_string();
+    let what = || "clean up linked folders".to_string();
     let Ok(top) = task.dir().open_dir_nofollow(STAGE_DIR) else { return Ok(()) };
     if fsx::stat(&top, PRIVATE).context(what)?.is_none() {
         drop(top);

@@ -37,6 +37,7 @@ digit.
 | `capture()` | the task's changes, saved, and what was skipped |
 | `merge()` | `Merge::Clean(merged)` or `Merge::Conflicts(conflicts)` |
 | `merged()` | the current clean merge, after a restart for example |
+| `link(folders)` | links more folders, such as dependencies installed since the task began |
 | `make_private(folders)` | gives the task its own copy of [linked folders](configuration.md#dependencies) |
 | `resolve(paths)` | the conflicts that are left |
 | `land(&merged, options)` | `Landing::Landed`, `ProjectChanged` or `NeedsApproval` |

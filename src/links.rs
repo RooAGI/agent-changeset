@@ -24,6 +24,8 @@ const COMMANDS: &str = ".bin";
 struct Linker<'a> {
     project: &'a Root,
     task: &'a Root,
+    /// Where to make the links, at the paths they will have in the task folder.
+    to: &'a Root,
     /// The folder being linked, and all of them.
     folder: &'a str,
     linked: &'a [String],
@@ -40,10 +42,10 @@ struct Entry {
     kind: Kind,
 }
 
-/// Links `folder` of the project into the task folder, which has its source
-/// files already and no process working in it.
-pub(crate) fn link(project: &Root, task: &Root, folder: &str, linked: &[String]) -> Result<()> {
-    let linker = Linker { project, task, folder, linked };
+/// Makes in `to` what the task folder needs at `folder`: a link to the project's,
+/// or a folder of links. The task folder has its source files already.
+pub(crate) fn link(project: &Root, task: &Root, to: &Root, folder: &str, linked: &[String]) -> Result<()> {
+    let linker = Linker { project, task, to, folder, linked };
     let what = || format!("link {folder}");
     let entries = linker.entries(folder).context(what)?;
     let mut own = false;
@@ -58,7 +60,7 @@ pub(crate) fn link(project: &Root, task: &Root, folder: &str, linked: &[String])
     if own {
         return linker.fill(folder, entries);
     }
-    fsx::link_to(&project.path.join(folder), true, task, folder).context(what)?;
+    fsx::link_to(&project.path.join(folder), true, to, folder).context(what)?;
     failpoint::hit()
 }
 
@@ -80,10 +82,10 @@ impl Linker<'_> {
     fn entry(&self, entry: &Entry) -> io::Result<()> {
         let path = &entry.path;
         match entry.kind {
-            Kind::Folder => fsx::link_to(&self.project.path.join(path), true, self.task, path),
+            Kind::Folder => fsx::link_to(&self.project.path.join(path), true, self.to, path),
             // Few and small: notes of the package manager, and commands, which
             // find their package by the folder they are in.
-            Kind::File => match fsx::copy_all(self.project, &[path], self.task, false) {
+            Kind::File => match fsx::copy_all(self.project, &[path], self.to, false) {
                 Ok(_) => Ok(()),
                 Err((_, error)) => Err(error),
             },
@@ -93,7 +95,7 @@ impl Linker<'_> {
                     let target = fsx::read_link(&dir, name)?;
                     let inside = &path[self.folder.len() + 1..];
                     if !leads_outside(inside, &target) {
-                        let Some((dir, name)) = self.task.make_parent(path)? else {
+                        let Some((dir, name)) = self.to.make_parent(path)? else {
                             return Err(ErrorKind::AlreadyExists.into());
                         };
                         return fsx::make_link(&dir, &target, name);
@@ -108,7 +110,7 @@ impl Linker<'_> {
                     },
                 };
                 let is_dir = target.is_dir();
-                fsx::link_to(&target, is_dir, self.task, path)
+                fsx::link_to(&target, is_dir, self.to, path)
             }
         }
     }

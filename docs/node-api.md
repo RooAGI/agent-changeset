@@ -38,6 +38,7 @@ and `can_undo`, use `snake_case`, as in every language.
 | `capture()` | `changes` and `skipped` |
 | `merge()` | `clean` with `changes`, or `conflicts` with `conflicts` |
 | `merged()` | the current clean merge, or `null` |
+| `link(folders)` | links more folders, such as dependencies installed since the task began |
 | `makePrivate(folders)` | gives the task its own copy of [linked folders](configuration.md#dependencies) |
 | `resolve(paths)` | the conflicts that are left |
 | `land(merged, { approved, allowUnrelatedChanges }?)` | `landed`, `project_changed` or `needs_approval` |

@@ -190,7 +190,8 @@ pub struct ChangesetInfo {
     pub worktree: bool,
     /// Folders the task shares with the project.
     pub linked: Vec<String>,
-    /// Folders of the `link` option that the project did not have.
+    /// Folders that were to be linked, but that the project did not have, or the
+    /// task has no place for or something else at.
     pub missing: Vec<String>,
     pub conflicts: Vec<Conflict>,
     pub can_undo: bool,
@@ -299,6 +300,13 @@ fn retry<T>(mut attempt: impl FnMut() -> Result<T>) -> Result<T> {
             other => return other,
         }
     }
+}
+
+/// Whether the task has the folder around `path`. If not, all of it is left out
+/// of the task, as build output is, and a link there would be in the way.
+fn place(task: &Root, path: &str) -> Result<bool> {
+    let Some(folder) = path::parent(path) else { return Ok(true) };
+    Ok(task.state_shallow(folder).context(|| format!("read {folder}"))?.is_some_and(|meta| meta.is_dir()))
 }
 
 fn check_links(links: &[String]) -> Result<()> {
@@ -895,7 +903,7 @@ impl Inner {
         let include = scan::compile_include(&state.include)?;
         let rules = self.rules(repo)?;
         let tracked = repo.map(UserRepo::tracked).transpose()?.unwrap_or_default();
-        self.choose_links(project, &rules, &include, &tracked, state)?;
+        state.linked = self.choose_links(project, &rules, &include, &tracked, &self.options.link, state)?;
         let files = scan::scan(project, &rules, &include, &tracked, &state.linked)?.files;
         let included = scan::included(project, &include, &files, &state.linked)?;
         if let (true, Some(repo)) = (state.worktree, repo) {
@@ -926,8 +934,16 @@ impl Inner {
         self.notice(project, &base)?;
         copy(&included.iter().map(String::as_str).collect::<Vec<_>>(), false)?;
         // Last, so that nothing above can write through one.
+        let mut linked = Vec::new();
+        for path in std::mem::take(&mut state.linked) {
+            if place(&task, &path)? { linked.push(path) } else { state.missing.push(path) }
+        }
+        state.linked = linked;
+        if !state.linked.is_empty() {
+            state.version = LINKED_VERSION;
+        }
         for path in &state.linked {
-            links::link(project, &task, path, &state.linked)?;
+            links::link(project, &task, &task, path, &state.linked)?;
         }
         // Files a power cut emptied would look like changes made by the task.
         let parent = self.workspaces.parent().unwrap_or(&self.workspaces);
@@ -938,40 +954,92 @@ impl Inner {
         self.save(state)
     }
 
-    /// Decides which folders to link. Refuses those that hold project files: the
-    /// task's changes to them would silently be lost.
+    /// Decides which of `folders` to link. Refuses those that hold project files:
+    /// the task's changes to them would silently be lost.
     fn choose_links(
         &self,
         project: &Root,
         rules: &Rules,
         include: &Gitignore,
         tracked: &BTreeMap<String, bool>,
+        folders: &[String],
         state: &mut ChangesetState,
-    ) -> Result<()> {
+    ) -> Result<Vec<String>> {
         let mut listings = BTreeMap::new();
-        for path in &self.options.link {
-            let refuse = |reason: &str| Err(Error::Unsupported(format!("{path} cannot be linked: {reason}")));
+        let mut chosen = Vec::new();
+        for path in folders {
+            let refuse = |reason| Err(Error::CannotLink { path: path.clone(), reason });
             let meta = project.state_shallow(path).context(|| format!("read {path}"))?;
             // Under another spelling, rules and snapshots would not know it.
             let Some(meta) = meta.filter(|_| scan::listed(project, path, &mut listings)) else {
-                state.missing.push(path.clone());
+                if !state.missing.contains(path) {
+                    state.missing.push(path.clone());
+                }
                 continue;
             };
             if !meta.is_dir() {
                 return refuse("it is not a folder");
             }
             if tracked.keys().any(|file| path::within(path, file)) {
-                return refuse("git tracks files in it");
+                return refuse("git tracks files in it, or the task's changes include some");
             }
             if !scan::left_out(project, rules, include, tracked, path, true) {
                 return refuse("it is not ignored, so it holds project files");
             }
-            state.linked.push(path.clone());
+            chosen.push(path.clone());
         }
+        Ok(chosen)
+    }
+
+    fn link(&self, mut state: ChangesetState, folders: &[String]) -> Result<()> {
+        let mut all = state.linked.clone();
+        let mut wanted: Vec<String> = Vec::new();
+        for folder in folders.iter().filter(|folder| !state.linked.contains(folder)) {
+            if !wanted.contains(folder) {
+                wanted.push(folder.clone());
+                all.push(folder.clone());
+            }
+        }
+        check_links(&all)?;
+        let (project, task) = (self.project()?, Root::open(&state.root).context(|| "open the task folder".into())?);
+        private::settle(&task)?;
+        let repo = self.user_repo()?;
+        let mut known = repo.as_ref().map(UserRepo::tracked).transpose()?.unwrap_or_default();
+        for commit in state.commits() {
+            known.extend(self.git.paths(commit)?);
+        }
+        let include = scan::compile_include(&state.include)?;
+        let chosen = self.choose_links(&project, &self.rules(repo.as_ref())?, &include, &known, &wanted, &mut state)?;
+        let mut linked = state.linked.clone();
+        // What the task made there itself is its own, and stays.
+        for path in chosen {
+            if place(&task, &path)? && task.state_shallow(&path).context(|| format!("read {path}"))?.is_none() {
+                linked.push(path);
+            } else if !state.missing.contains(&path) {
+                state.missing.push(path);
+            }
+        }
+        state.missing.retain(|path| !linked.contains(path));
+        state.linked = linked;
         if !state.linked.is_empty() {
             state.version = LINKED_VERSION;
         }
-        Ok(())
+        // First, so that no link is ever taken for a change of the task.
+        self.save(&state)?;
+        let mut absent = Vec::new();
+        for path in folders.iter().filter(|path| state.linked.contains(path)) {
+            let what = || format!("read {path}");
+            let there = task.state_shallow(path).context(what)?.is_some();
+            let source = project.state_shallow(path).context(what)?.is_some_and(|meta| meta.is_dir());
+            if !there && source && place(&task, path)? && !absent.contains(path) {
+                absent.push(path.clone());
+            }
+        }
+        let result = private::link(&project, &task, &absent, &state.linked);
+        if !matches!(result, Ok(()) | Err(Error::Stopped)) {
+            let _ = private::settle(&task);
+        }
+        result
     }
 
     fn make_private(&self, state: &ChangesetState, folders: &[String]) -> Result<()> {
@@ -1386,6 +1454,13 @@ impl Changeset {
             }
             Ok(merge)
         })
+    }
+
+    /// Links more folders of the project, as [`StoreOptions::link`] does when a task
+    /// begins; such as dependencies installed since. Does nothing where the task
+    /// already has something. See [`ChangesetInfo`] for what is linked.
+    pub fn link(&self, folders: &[String]) -> Result<()> {
+        self.observe("link", |_, state| self.inner.link(state, folders))
     }
 
     /// Replaces links to folders of the project, from [`StoreOptions::link`], with

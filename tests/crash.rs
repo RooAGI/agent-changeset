@@ -226,6 +226,7 @@ mod links {
         }
         // A package of the project, so the folder is linked entry by entry.
         write(&fixture.project, "packages/a/i.js", "a\n");
+        write(&fixture.project, "web/w.txt", "w\n");
         link_inside(&fixture.project, "node_modules/a", "packages/a");
     }
 
@@ -298,6 +299,33 @@ mod links {
                 }
                 assert!(!task.root().join(".agent-changeset").exists(), "step {step}");
                 intact(fixture, step);
+                task.discard().unwrap();
+                intact(fixture, step);
+            },
+        );
+    }
+
+    #[test]
+    fn link_later() {
+        let folders = ["node_modules".to_string(), "web/node_modules".to_string()];
+        at_every_step(
+            |fixture| {
+                write(&fixture.project, "web/w.txt", "w\n");
+                let task = fixture.store().begin("t").unwrap();
+                dependencies(fixture);
+                task
+            },
+            |_, task| task.link(&folders),
+            |fixture, step| {
+                let task = fixture.store().get("t").unwrap();
+                intact(fixture, step);
+                assert!(task.capture().unwrap().changes.is_empty(), "step {step}");
+                assert!(!task.root().join(".agent-changeset").exists(), "step {step}");
+                task.link(&folders).unwrap();
+                assert_eq!(task.info().unwrap().linked, folders, "step {step}");
+                for path in ["node_modules/p/i.js", "web/node_modules/q/i.js"] {
+                    assert_eq!(read(task.root(), path), "node_modules/\n", "step {step}: {path}");
+                }
                 task.discard().unwrap();
                 intact(fixture, step);
             },

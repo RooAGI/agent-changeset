@@ -36,6 +36,7 @@ mod git;
 mod land;
 mod links;
 mod path;
+mod private;
 mod scan;
 mod state;
 mod store;

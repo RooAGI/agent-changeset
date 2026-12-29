@@ -193,6 +193,12 @@ impl Changeset {
     }
 
     #[napi]
+    pub async fn make_private(&self, folders: Vec<String>) -> Result<()> {
+        let changeset = self.inner.clone();
+        run(move || changeset.make_private(&folders)).await
+    }
+
+    #[napi]
     pub async fn merged(&self) -> Result<Value> {
         let changeset = self.inner.clone();
         Ok(run(move || changeset.merged()).await?.map_or(Value::Null, |merged| json::merged(&merged)))

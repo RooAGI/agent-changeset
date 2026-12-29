@@ -351,3 +351,99 @@ fn a_task_uses_its_own_version_of_the_projects_packages() {
     assert_eq!(read(&fixture.project, "node_modules/react/index.js"), "react\n");
     assert_eq!(read(&fixture.project, "packages/a/index.js"), "task a\n");
 }
+
+#[test]
+fn a_private_copy_is_the_tasks_own() {
+    for fixture in [workspace(), Fixture::git(FILES)] {
+        let project = &fixture.project;
+        let packages = project.join("packages").exists();
+        write(project, "node_modules/pkg/empty/x", "");
+        fs::remove_file(project.join("node_modules/pkg/empty/x")).unwrap();
+        write(project, "node_modules/pkg/run", "run\n");
+        let neighbor = fixture.temp.path().join("neighbor");
+        write(&neighbor, "n.js", "neighbor\n");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::{symlink, PermissionsExt};
+            symlink("../../../neighbor", project.join("node_modules/pkg/out")).unwrap();
+            symlink("nowhere", project.join("node_modules/pkg/broken")).unwrap();
+            fs::set_permissions(project.join("node_modules/pkg/run"), fs::Permissions::from_mode(0o755)).unwrap();
+            fs::set_permissions(project.join("node_modules/pkg/empty"), fs::Permissions::from_mode(0o555)).unwrap();
+        }
+        #[cfg(windows)]
+        link_folder(&neighbor, &project.join("node_modules/pkg/out"));
+        link_inside(project, "node_modules/pkg/source", "web");
+        link_inside(project, "node_modules/pkg/beside", "node_modules/react");
+        let before = tree(project);
+
+        let mut link = vec!["node_modules"];
+        link.push(if packages { "packages/a/node_modules" } else { "web/node_modules" });
+        let store = store(&fixture, &link);
+        let task = store.begin("t").unwrap();
+        let root = task.root();
+        let folders = ["node_modules".to_string(), "node_modules".to_string()];
+        task.make_private(&folders).unwrap();
+        assert!(!is_link(root, "node_modules") && !is_link(root, "node_modules/pkg"));
+        assert!(is_link(root, link[1]), "only what was asked for");
+        assert!(!root.join(".agent-changeset").exists());
+        assert!(root.join("node_modules/pkg/empty").is_dir());
+        assert_eq!(read(root, "node_modules/pkg/run"), "run\n");
+        assert_eq!(read(root, "node_modules/pkg/out/n.js"), "neighbor\n");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = |path: &str| fs::metadata(root.join(path)).unwrap().permissions().mode() & 0o777;
+            assert_eq!((mode("node_modules/pkg/run"), mode("node_modules/pkg/empty")), (0o755, 0o755));
+            assert!(is_link(root, "node_modules/pkg/broken"));
+        }
+        if packages {
+            write(root, "packages/a/index.js", "task a\n");
+            assert_eq!(read(root, "node_modules/a/index.js"), "task a\n");
+            write(root, "node_modules/react/index.js", "task react\n");
+            assert_eq!(read(root, "node_modules/pkg/beside/index.js"), "task react\n");
+        } else {
+            write(root, "web/b.txt", "task b\n");
+            assert_eq!(read(root, "node_modules/pkg/source/b.txt"), "task b\n");
+        }
+        write(root, "node_modules/pkg/index.js", "installed\n");
+        write(root, "node_modules/new/index.js", "new\n");
+        assert_eq!(tree(project), before);
+
+        // Again, and after the task removed something: nothing comes back.
+        fs::remove_dir_all(root.join("node_modules/new")).unwrap();
+        fs::remove_file(root.join("node_modules/pkg/run")).unwrap();
+        let mine = tree(root);
+        task.make_private(&folders[..1]).unwrap();
+        assert_eq!(tree(root), mine);
+        let changes = task.capture().unwrap().changes;
+        assert!(changes.iter().all(|change| !change.path.contains("node_modules")), "{changes:?}");
+        task.discard().unwrap();
+        assert_eq!(tree(project), before);
+    }
+}
+
+#[test]
+fn copies_only_the_projects_folder() {
+    let fixture = Fixture::git(FILES);
+    let store = store(&fixture, LINKS);
+    let task = store.begin("t").unwrap();
+    let root = task.root();
+    let secret = fixture.temp.path().join("secret");
+    write(&secret, "key", "secret\n");
+    unlink(&root.join("node_modules"));
+    link_folder(&secret, &root.join("node_modules"));
+    task.make_private(&["node_modules".into()]).unwrap();
+    assert!(is_link(root, "node_modules"), "the task's own link is left alone");
+    // Nothing there: the task gets a copy.
+    unlink(&root.join("node_modules"));
+    // The task cannot send the copy, or its removal, somewhere else.
+    fs::create_dir_all(root.join(".agent-changeset")).unwrap();
+    link_folder(&secret, &root.join(".agent-changeset/private copies"));
+    task.make_private(&["node_modules".into()]).unwrap();
+    assert_eq!(read(root, "node_modules/pkg/index.js"), "pkg\n");
+    assert_eq!(tree(&secret), [("key".to_string(), "secret\n".to_string())].into());
+
+    for path in ["api/node_modules", "web", "../x", ""] {
+        assert_eq!(task.make_private(&[path.into()]).unwrap_err().code(), "invalid_path", "{path:?}");
+    }
+}

@@ -4,6 +4,7 @@ use crate::git::{self, Blob, BlobKind, Git, UserRepo};
 use crate::history::{self, Action, Actor, FileChange, HistoryOptions, HistoryQuery, Log, Record, Seen};
 use crate::links;
 use crate::land::{blob_state, Applied, Changed, Direction, Lander, New, Plan, Recovery};
+use crate::private;
 use crate::path::{self, Sensitive, STAGE_DIR};
 use crate::scan::{self, Entry, Limits, Rules, Scan, Skipped};
 use crate::telemetry::{Note, Telemetry, TelemetryOptions};
@@ -973,6 +974,26 @@ impl Inner {
         Ok(())
     }
 
+    fn make_private(&self, state: &ChangesetState, folders: &[String]) -> Result<()> {
+        let mut chosen: Vec<&String> = Vec::new();
+        for folder in folders {
+            if !state.linked.contains(folder) {
+                return Err(Error::InvalidPath { path: folder.clone(), reason: "it was not linked when the task began" });
+            }
+            if !chosen.contains(&folder) {
+                chosen.push(folder);
+            }
+        }
+        let task = Root::open(&state.root).context(|| "open the task folder".into())?;
+        private::settle(&task)?;
+        let result = private::make(&self.project()?, &task, &chosen, &state.linked);
+        if !matches!(result, Ok(()) | Err(Error::Stopped)) {
+            // Frees the space; the next operation tries again.
+            let _ = private::settle(&task);
+        }
+        result
+    }
+
     fn remove(&self, mut state: ChangesetState) -> Result<()> {
         state.status = Status::Removing;
         self.save(&state)?;
@@ -996,6 +1017,7 @@ impl Inner {
     /// Records the task folder. The state is saved if anything changed.
     fn capture(&self, mut state: ChangesetState) -> Result<(ChangesetState, Vec<Skipped>)> {
         let task = Root::open(&state.root).context(|| "open the task folder".into())?;
+        private::settle(&task)?;
         let mut known = self.git.paths(&state.base)?;
         if state.task != state.base {
             known.extend(self.git.paths(&state.task)?);
@@ -1364,6 +1386,14 @@ impl Changeset {
             }
             Ok(merge)
         })
+    }
+
+    /// Replaces links to folders of the project, from [`StoreOptions::link`], with
+    /// copies of the task's own, so that it can write to them; to install packages,
+    /// for example. The copies never land. Stop the task's processes that use the
+    /// folders first. Folders that are the task's own already stay as they are.
+    pub fn make_private(&self, folders: &[String]) -> Result<()> {
+        self.observe("make_private", |_, state| self.inner.make_private(&state, folders))
     }
 
     /// The current clean merge, if there is one; after a restart, for example.

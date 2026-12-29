@@ -85,6 +85,13 @@ workspace, is made in the task with a link for each entry instead, so that the t
 uses its own version of those packages. State with links has version 2, which 0.1.x refuses to read; it
 would take the links for changes. Without links it stays version 1.
 
+`make_private` copies such a folder of the project, never what a link in the task
+leads to, into `.agent-changeset/` in the task folder. It flushes the copy, moves the
+link out of the way and the copy in. What is a link and what is a copy is read from
+the disk. If it is interrupted, the next `capture`, `merge` or `make_private` puts
+back a link whose copy did not arrive, and removes the rest. Links in the folder that
+lead out of it lead to the task's version of their target, or else to the same place.
+
 A file that changes while it is read makes the snapshot start over, and after
 four tries fail with `Busy`. Submodules, nested repositories and projects over
 the limits are refused before anything is written.

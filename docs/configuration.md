@@ -99,6 +99,20 @@ takes no time or space:
   `missing` folders.
 - Whatever a task puts in place of the link is never captured or landed.
 
+**Tasks that install packages** need a folder of their own. Replace the link with a
+copy before the task writes to it:
+
+```js
+await task.makePrivate(['node_modules'])   // Python and Rust: make_private
+```
+
+- Stop the task's processes that use the folder, and any install in the project,
+  first. Other operations on the project wait until the copy is made.
+- The copy never lands. After the change to `package.json` has landed, install in the
+  project too.
+- In a Python environment, run `python -m pip`, not `pip`: that script names the
+  Python of the original folder.
+
 **Packages that use each other.** In a workspace, npm, pnpm, Yarn and Bun make
 `node_modules/a` a link to the project's own `packages/a`. The task must use its
 version of `a`, not the project's. So if a listed folder holds such links, directly

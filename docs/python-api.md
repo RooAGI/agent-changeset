@@ -41,6 +41,7 @@ Results are dictionaries. Those that can turn out in several ways have an
 | `capture()` | `changes` and `skipped` |
 | `merge()` | `clean` with `changes`, or `conflicts` with `conflicts` |
 | `merged()` | the current clean merge, or `None` |
+| `make_private(folders)` | gives the task its own copy of [linked folders](configuration.md#dependencies) |
 | `resolve(paths)` | the conflicts that are left |
 | `land(merged, *, approved=(), allow_unrelated_changes=False)` | `landed`, `project_changed` or `needs_approval` |
 | `undo(actor=None)` | `undone` or `project_changed` |

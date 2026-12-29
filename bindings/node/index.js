@@ -48,6 +48,9 @@ export class Changeset {
   capture() {
     return call(() => this.#native.capture())
   }
+  makePrivate(folders) {
+    return call(() => this.#native.makePrivate(folders))
+  }
   merge() {
     return call(() => this.#native.merge())
   }

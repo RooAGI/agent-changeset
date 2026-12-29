@@ -168,6 +168,10 @@ class StoreTest(unittest.TestCase):
         captured = task.capture()
         self.assertEqual(captured["changes"], [])
         self.assertEqual(captured["skipped"], [{"path": "node_modules", "reason": "linked"}])
+        task.make_private(["node_modules"])
+        self.write(task.root, "node_modules/x.js", "task\n")
+        self.assertEqual((self.project / "node_modules/x.js").read_bytes(), b"x\n")
+        self.fails("invalid_path", task.make_private, ["web"])
         task.discard()
         self.assertTrue((self.project / "node_modules/x.js").exists())
 

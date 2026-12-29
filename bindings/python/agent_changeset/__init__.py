@@ -94,6 +94,13 @@ class Changeset:
         """
         return self._native.merge()
 
+    def make_private(self, folders: Iterable[str]) -> None:
+        """Replaces links to folders of ``link`` with copies of the task's own.
+
+        The task can then write to them; to install packages, for example. They never land.
+        """
+        self._native.make_private(_paths(folders))
+
     def merged(self) -> Optional[Dict[str, Any]]:
         """The current clean merge, if there is one."""
         return self._native.merged()

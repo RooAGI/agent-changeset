@@ -268,6 +268,43 @@ mod links {
     }
 
     #[test]
+    fn make_private() {
+        let folders = ["node_modules".to_string(), "web/node_modules".to_string()];
+        at_every_step(
+            |fixture| {
+                dependencies(fixture);
+                store(fixture).unwrap().begin("t").unwrap()
+            },
+            |_, task| task.make_private(&folders),
+            |fixture, step| {
+                let store = store(fixture).unwrap();
+                intact(fixture, step);
+                let task = store.get("t").unwrap();
+                let whole = |step: usize| {
+                    for path in ["node_modules/p/i.js", "web/node_modules/q/i.js"] {
+                        assert_eq!(read(task.root(), path), "node_modules/\n", "step {step}: {path}");
+                    }
+                };
+                // Any operation repairs it, whether or not the copy is wanted still.
+                if step % 2 == 0 {
+                    assert!(task.capture().unwrap().changes.is_empty(), "step {step}");
+                    whole(step);
+                    assert!(!task.root().join(".agent-changeset").exists(), "step {step}");
+                }
+                task.make_private(&folders).unwrap();
+                whole(step);
+                for path in ["node_modules/p/i.js", "web/node_modules/q/i.js"] {
+                    write(task.root(), path, "task\n");
+                }
+                assert!(!task.root().join(".agent-changeset").exists(), "step {step}");
+                intact(fixture, step);
+                task.discard().unwrap();
+                intact(fixture, step);
+            },
+        );
+    }
+
+    #[test]
     fn discard_with_links() {
         at_every_step(
             |fixture| {

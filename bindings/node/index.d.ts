@@ -209,6 +209,11 @@ export class Changeset {
   capture(): Promise<{ changes: Change[]; skipped: Skipped[] }>
   /** Combines the task's changes with the project as it is now, in the task folder. */
   merge(): Promise<Clean | Conflicts>
+  /**
+   * Replaces links to folders of the `link` option with copies of the task's own,
+   * so that it can write to them; to install packages, for example. They never land.
+   */
+  makePrivate(folders: string[]): Promise<void>
   /** The current clean merge, if there is one. */
   merged(): Promise<Clean | null>
   /** Marks conflicts as resolved. Returns the ones that are left. */

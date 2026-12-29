@@ -509,3 +509,54 @@ fn build_output_gets_no_links() {
     assert_eq!((info.linked, info.missing), (vec!["node_modules".to_string()], vec!["dist/app/node_modules".to_string()]));
     assert!(!task.root().join("dist").exists());
 }
+
+/// Threads work on the same store, each through a store of its own, as processes would.
+#[test]
+fn work_on_the_same_task_waits_for_a_copy() {
+    let fixture = Fixture::git(FILES);
+    for n in 0..1_000 {
+        write(&fixture.project, &format!("node_modules/p{}/{n}.js", n / 40), "x\n");
+    }
+    let task = store(&fixture, LINKS).begin("t").unwrap();
+    let root = task.root().to_path_buf();
+    std::thread::scope(|scope| {
+        let copy = scope.spawn(|| task.make_private(&["node_modules".into()]).unwrap());
+        while !root.join(".agent-changeset").exists() && !copy.is_finished() {
+            std::thread::yield_now();
+        }
+        // Otherwise it would clear the unfinished copy away.
+        let same = store(&fixture, LINKS).get("t").unwrap();
+        assert!(same.capture().unwrap().changes.is_empty());
+        assert!(!is_link(&root, "node_modules"));
+        assert_eq!(read(&root, "node_modules/p24/999.js"), "x\n");
+    });
+    assert!(!root.join(".agent-changeset").exists());
+}
+
+#[test]
+fn a_task_or_store_is_not_deleted_under_a_copy() {
+    for whole_store in [false, true] {
+        let fixture = Fixture::git(FILES);
+        for n in 0..1_000 {
+            write(&fixture.project, &format!("node_modules/p{}/{n}.js", n / 40), "x\n");
+        }
+        let before = tree(&fixture.project);
+        let task = store(&fixture, LINKS).begin("t").unwrap();
+        let root = task.root().to_path_buf();
+        std::thread::scope(|scope| {
+            let copy = scope.spawn(|| task.make_private(&["node_modules".into()]));
+            while !root.join(".agent-changeset").exists() && !copy.is_finished() {
+                std::thread::yield_now();
+            }
+            let store = store(&fixture, LINKS);
+            if whole_store {
+                store.destroy(true).unwrap();
+            } else {
+                store.get("t").unwrap().discard().unwrap();
+            }
+            copy.join().unwrap().unwrap();
+        });
+        assert!(!root.exists());
+        assert_eq!(tree(&fixture.project), before);
+    }
+}

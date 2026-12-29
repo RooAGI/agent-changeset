@@ -305,6 +305,48 @@ mod links {
         );
     }
 
+    /// At every step of a copy, another task begins and lands.
+    #[test]
+    fn others_go_on_while_a_copy_is_made() {
+        use std::sync::{mpsc, Mutex};
+        static OTHER: Mutex<Option<StoreOptions>> = Mutex::new(None);
+        fn other() {
+            let options = OTHER.lock().unwrap().clone().unwrap();
+            let (done, finished) = mpsc::channel();
+            std::thread::spawn(move || {
+                let project = options.project_root.clone();
+                let task = Store::open(options).unwrap().begin("other").unwrap();
+                write(task.root(), "z.txt", "other\n");
+                land_all(&task);
+                task.discard().unwrap();
+                done.send(read(&project, "z.txt")).unwrap();
+            });
+            let landed = finished.recv_timeout(std::time::Duration::from_secs(30));
+            assert_eq!(landed.expect("the other task has to wait for the copy"), "other\n");
+            *OTHER.lock().unwrap() = None;
+        }
+        let folders = ["node_modules".to_string(), "web/node_modules".to_string()];
+        for step in 0.. {
+            assert!(step < 200);
+            let fixture = fixture();
+            dependencies(&fixture);
+            let task = store(&fixture).unwrap().begin("t").unwrap();
+            *OTHER.lock().unwrap() = Some(fixture.options());
+            arm(step, Fail::Call(other));
+            task.make_private(&folders).unwrap();
+            disarm();
+            for path in ["node_modules/p/i.js", "web/node_modules/q/i.js"] {
+                write(task.root(), path, "task\n");
+                assert_eq!(read(&fixture.project, path), "node_modules/\n", "step {step}");
+            }
+            assert!(task.capture().unwrap().changes.is_empty(), "step {step}");
+            if OTHER.lock().unwrap().is_some() {
+                assert!(step > 3, "only {step} steps: are failpoints missing?");
+                return;
+            }
+        }
+    }
+
     #[test]
     fn link_later() {
         let folders = ["node_modules".to_string(), "web/node_modules".to_string()];

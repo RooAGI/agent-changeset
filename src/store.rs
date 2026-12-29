@@ -25,6 +25,10 @@ const CONFLICTS: &str = "conflicts";
 /// A list of ignored files to copy into task folders, in the project itself.
 const INCLUDE_FILE: &str = ".worktreeinclude";
 const TRIES: u32 = 4;
+/// Files that lock one task each, or a few that share a file. A fixed number, as
+/// deleting a lock file that others wait for would break the lock.
+const TASK_LOCKS: u8 = 64;
+const LOCKS: &str = "locks";
 
 /// The store's configuration. It can be read from a file: every field but the
 /// first two has a default.
@@ -385,7 +389,7 @@ impl Store {
         }
         let changesets = folder.join("changesets");
         let lander = Lander { journals: folder.join("journal"), rescued: folder.join("rescued"), log: Log::new(history::folder(&folder)) };
-        for path in [&folder, &changesets, &history::folder(&folder), &lander.journals, &lander.rescued, &workspaces] {
+        for path in [&folder, &changesets, &folder.join(LOCKS), &history::folder(&folder), &lander.journals, &lander.rescued, &workspaces] {
             private_dir(path)?;
         }
         let (guard, _) = Guard::take(&folder)?;
@@ -524,6 +528,8 @@ impl Store {
     /// if a changeset holds work that is not in the project.
     /// Other handles on this store must not be used afterwards.
     pub fn destroy(self, force: bool) -> Result<()> {
+        // In order, so that two of these cannot wait for each other.
+        let tasks = (0..TASK_LOCKS).map(|number| self.inner.lock_file(number)).collect::<Result<Vec<_>>>()?;
         let guard = self.inner.lock()?;
         if !force {
             let mut unlanded = Vec::new();
@@ -549,7 +555,7 @@ impl Store {
             self.inner.remove(state)?;
         }
         // Windows does not delete an open file.
-        drop(guard);
+        drop((guard, tasks));
         for path in [&self.inner.workspaces, &self.inner.folder] {
             fsx::remove_tree(path).context(|| format!("delete {}", path.display()))?;
         }
@@ -595,6 +601,22 @@ impl Guard {
 }
 
 impl Inner {
+    /// Held while a task's folder is used. Always taken before the store's own
+    /// lock, so that long work on one task need not hold up the others.
+    fn lock_task(&self, id: &str) -> Result<File> {
+        // Some disks take `T` and `t` for the same task.
+        let hash = fsx::hash(&mut id.to_ascii_lowercase().as_bytes()).context(|| "lock the task".into())?;
+        self.lock_file(u8::from_str_radix(&hash[..2], 16).unwrap_or(0) % TASK_LOCKS)
+    }
+
+    fn lock_file(&self, number: u8) -> Result<File> {
+        let what = || "lock the task".to_string();
+        let path = self.folder.join(LOCKS).join(number.to_string());
+        let file = File::options().read(true).write(true).create(true).truncate(false).open(path).context(what)?;
+        file.lock().context(what)?;
+        Ok(file)
+    }
+
     fn lock(&self) -> Result<Guard> {
         let (guard, died) = Guard::take(&self.folder)?;
         if died {
@@ -1411,6 +1433,7 @@ impl Changeset {
         work: impl FnOnce(&mut Note, ChangesetState) -> Result<T>,
     ) -> Result<T> {
         self.inner.observe(name, Some(&self.id), |note| {
+            let _task = self.inner.lock_task(&self.id)?;
             let _guard = self.inner.lock()?;
             let state = self.load()?;
             note.agent(state.actor.as_ref());
@@ -1468,7 +1491,16 @@ impl Changeset {
     /// for example. The copies never land. Stop the task's processes that use the
     /// folders first. Folders that are the task's own already stay as they are.
     pub fn make_private(&self, folders: &[String]) -> Result<()> {
-        self.observe("make_private", |_, state| self.inner.make_private(&state, folders))
+        self.inner.observe("make_private", Some(&self.id), |note| {
+            let _task = self.inner.lock_task(&self.id)?;
+            // Copying can take long, and only this task's folder changes. So the
+            // others need not wait: not for this lock, and not for the store's.
+            let guard = self.inner.lock()?;
+            let state = self.load()?;
+            drop(guard);
+            note.agent(state.actor.as_ref());
+            self.inner.make_private(&state, folders)
+        })
     }
 
     /// The current clean merge, if there is one; after a restart, for example.

@@ -19,7 +19,9 @@ What the library promises, how it keeps those promises, and where they end.
    exists exactly when the change does.
 
 Operations on one store take turns, across threads and processes, through a file
-lock.
+lock. Each task also has a lock, always taken first. `make_private`, which can take
+long and changes only the task's folder, holds just that one while it copies, so
+other tasks go on.
 
 ### Where they end
 
@@ -45,6 +47,7 @@ current user only.
     format              version of this layout
     project             the project's path
     lock
+    locks/              one file for each task, or a few that share it
     objects.git/        a private bare repository with all snapshots
     changesets/<id>/state.json
     journal/<id>.json   operations in progress; normally empty

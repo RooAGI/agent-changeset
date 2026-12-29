@@ -108,7 +108,7 @@ await task.makePrivate(['node_modules'])   // Python and Rust: make_private
 ```
 
 - Stop the task's processes that use the folder, and any install in the project,
-  first. Other operations on the project wait until the copy is made.
+  first. Only operations on the same task wait until the copy is made.
 - The copy never lands. After the change to `package.json` has landed, install in the
   project too.
 - In a Python environment, run `python -m pip`, not `pip`: that script names the

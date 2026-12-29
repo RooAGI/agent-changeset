@@ -228,16 +228,15 @@ impl Git {
             input.push(b'\n');
         }
         input.extend(
-            format!("commit {reference}\ncommitter agent-changeset <agent-changeset@localhost> 0 +0000\ndata 0\ndeleteall\n")
+            format!("commit {reference}\nmark :{}\ncommitter agent-changeset <agent-changeset@localhost> 0 +0000\ndata 0\ndeleteall\n", files.len() + 1)
                 .bytes(),
         );
         for (index, (path, executable, _)) in files.iter().enumerate() {
             let mode = if *executable { EXECUTABLE } else { REGULAR };
             input.extend(format!("M {mode} :{} {}\n", index + 1, quote(path)).bytes());
         }
-        input.extend(b"done\n");
-        self.ok(["fast-import", "--quiet", "--done", "--force"], &input)?;
-        self.resolve(reference)
+        input.extend(format!("get-mark :{}\ndone\n", files.len() + 1).bytes());
+        imported(self.ok(["fast-import", "--quiet", "--done", "--force"], &input)?)
     }
 
     pub fn open(exe: &Path, dir: &Path) -> Result<Git> {
@@ -309,13 +308,17 @@ impl Git {
         self.ok(["update-ref", "--stdin"], input.as_bytes()).map(drop)
     }
 
-    fn resolve(&self, name: &str) -> Result<String> {
-        let out = self.ok(["rev-parse", "--verify", "--quiet", name], b"")?;
-        Ok(text("rev-parse", out)?.trim().to_string())
-    }
-
-    pub fn tree_of(&self, commit: &str) -> Result<String> {
-        self.resolve(&format!("{commit}^{{tree}}"))
+    /// Whether two commits hold the same files.
+    pub fn same_tree(&self, a: &str, b: &str) -> Result<bool> {
+        if a == b {
+            return Ok(true);
+        }
+        let out = self.ok(["rev-parse", &format!("{a}^{{tree}}"), &format!("{b}^{{tree}}")], b"")?;
+        let out = text("rev-parse", out)?;
+        match out.lines().collect::<Vec<_>>()[..] {
+            [a, b] => Ok(a == b),
+            _ => Err(failed("rev-parse", "unexpected output")),
+        }
     }
 
     /// Refs below `prefix`, which ends with '/', and the commits they name.
@@ -404,7 +407,7 @@ impl Git {
         command
             .args(["fast-import", "--quiet", "--done", "--force"])
             .stdin(Stdio::piped())
-            .stdout(Stdio::null())
+            .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         let mut child = command.spawn().map_err(|e| start_error(&self.exe, e))?;
         let mut stderr = child.stderr.take().expect("stderr is piped");
@@ -422,12 +425,13 @@ impl Git {
             return Err(error);
         }
         drop(stdin);
-        let status = child.wait().context(|| "run git fast-import".into())?;
+        // One line, so git never waits for it to be read.
+        let output = child.wait_with_output().context(|| "run git fast-import".into())?;
         let message = errors.join().unwrap_or_default();
-        if !status.success() || sent.is_err() {
+        if !output.status.success() || sent.is_err() {
             return Err(failed("fast-import", message));
         }
-        self.resolve(reference)
+        imported(output.stdout)
     }
 
     /// Merges two commits. Returns the merged tree, and the conflicts in it.
@@ -541,6 +545,15 @@ fn subcommand(command: &Command) -> String {
     String::new()
 }
 
+/// The commit `get-mark` named.
+fn imported(out: Vec<u8>) -> Result<String> {
+    let oid = text("fast-import", out)?.trim().to_string();
+    if oid.len() < 40 || !oid.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err(failed("fast-import", "unexpected output"));
+    }
+    Ok(oid)
+}
+
 enum SendError {
     /// git stopped reading; its own message says why.
     Git,
@@ -606,7 +619,8 @@ fn send_snapshot(
     // A fixed date: the same files always make the same commit.
     write!(
         git,
-        "commit {reference}\ncommitter agent-changeset <agent-changeset@localhost> 0 +0000\ndata 0\n"
+        "commit {reference}\nmark :{}\ncommitter agent-changeset <agent-changeset@localhost> 0 +0000\ndata 0\n",
+        files.len() + 1
     )
     .map_err(to_git)?;
     if let Some(parent) = parent {
@@ -616,7 +630,7 @@ fn send_snapshot(
     for (index, (entry, mode)) in files.iter().zip(kinds).enumerate() {
         writeln!(git, "M {mode} :{} {}", index + 1, quote(&entry.path)).map_err(to_git)?;
     }
-    git.write_all(b"done\n").and_then(|()| git.flush()).map_err(to_git)
+    write!(git, "get-mark :{}\ndone\n", files.len() + 1).and_then(|()| git.flush()).map_err(to_git)
 }
 
 pub(crate) fn quote(path: &str) -> String {
@@ -682,6 +696,8 @@ impl Drop for BlobReader {
 pub(crate) struct UserRepo {
     exe: PathBuf,
     root: PathBuf,
+    /// Where it keeps ignore rules that are not in the project.
+    exclude: PathBuf,
 }
 
 impl UserRepo {
@@ -690,12 +706,15 @@ impl UserRepo {
         if std::fs::symlink_metadata(root.join(".git")).is_err() {
             return Ok(None);
         }
-        let repo = UserRepo { exe: exe.to_path_buf(), root: root.to_path_buf() };
-        let prefix = repo.output(root, ["rev-parse", "--show-prefix"])?;
-        Ok(match prefix {
-            Some(prefix) if prefix.trim_ascii().is_empty() => Some(repo),
-            _ => None,
-        })
+        let mut repo = UserRepo { exe: exe.to_path_buf(), root: root.to_path_buf(), exclude: PathBuf::new() };
+        // Two lines, of which the first is empty in the top folder.
+        let out = repo.output(root, ["rev-parse", "--show-prefix", "--git-path", "info/exclude"])?;
+        let out = out.map(|out| String::from_utf8_lossy(&out).into_owned()).unwrap_or_default();
+        let Some(("", exclude)) = out.split_once('\n').map(|(prefix, path)| (prefix.trim(), path)) else {
+            return Ok(None);
+        };
+        repo.exclude = root.join(exclude.trim_end());
+        Ok(Some(repo))
     }
 
     fn output<const N: usize>(&self, folder: &Path, args: [&str; N]) -> Result<Option<Vec<u8>>> {
@@ -744,9 +763,7 @@ impl UserRepo {
         {
             files.push(PathBuf::from(String::from_utf8_lossy(&path).trim_end()));
         }
-        if let Some(path) = self.output(&self.root, ["rev-parse", "--git-path", "info/exclude"])? {
-            files.push(self.root.join(String::from_utf8_lossy(&path).trim_end()));
-        }
+        files.push(self.exclude.clone());
         let mut lines = Vec::new();
         for file in files {
             if let Ok(text) = std::fs::read_to_string(file) {

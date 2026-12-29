@@ -4,7 +4,7 @@ build-backend = "maturin"
 
 [project]
 name = "agent-changeset"
-version = "0.1.1"
+version = "0.1.2"
 description = "Isolate, merge and safely land file changes from parallel agents"
 requires-python = ">=3.9"
 license = { text = "Apache-2.0" }

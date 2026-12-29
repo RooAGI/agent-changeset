@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::io::{self, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
 
 /// What is at a path.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -447,30 +448,121 @@ pub(crate) fn rename_new(from: &Dir, a: &str, to: &Dir, b: &str) -> io::Result<(
     from.rename(a, to, b)
 }
 
-/// Copies one file or symlink between folders, sharing disk blocks where the
-/// system can. `Ok(false)` if the source is gone or is something else now.
-pub(crate) fn copy_entry(from: &Root, path: &str, to: &Root) -> io::Result<bool> {
-    let Parent::Found(source_dir, name) = from.parent(path)? else { return Ok(false) };
-    let Some(meta) = stat(&source_dir, name)? else { return Ok(false) };
+/// What a copy turned out to be.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Copied {
+    File,
+    Link,
+    /// The source is gone, or is something else now.
+    Nothing,
+}
+
+/// More do not help: the threads wait for the same file system.
+const COPY_THREADS: usize = 4;
+/// Files a thread copies before it takes the next ones.
+const COPY_BATCH: usize = 32;
+/// Larger files gain little from being read ahead.
+const READ_AHEAD: u64 = 1 << 20;
+
+/// Copies files and symlinks between folders, several at a time. Says what each
+/// became, in the order of `paths`, or which one failed. Fastest if the paths of
+/// a folder follow each other.
+///
+/// `read_ahead` is for copies that are read next: the first read of a copy waits
+/// for the disk, even if the original is in memory, and here the waits overlap.
+pub(crate) fn copy_all(
+    from: &Root,
+    paths: &[&str],
+    to: &Root,
+    read_ahead: bool,
+) -> Result<Vec<Copied>, (String, io::Error)> {
+    let batches: Vec<&[&str]> = paths.chunks(COPY_BATCH).collect();
+    let next = AtomicUsize::new(0);
+    let failed = AtomicBool::new(false);
+    let work = || {
+        let mut done = Vec::new();
+        while !failed.load(Relaxed) {
+            let index = next.fetch_add(1, Relaxed);
+            let Some(batch) = batches.get(index) else { break };
+            let result = copy_batch(from, batch, to, read_ahead);
+            if result.is_err() {
+                failed.store(true, Relaxed);
+            }
+            done.push((index, result));
+        }
+        done
+    };
+    let mut done = std::thread::scope(|scope| {
+        let threads: Vec<_> = (1..COPY_THREADS.min(batches.len())).map(|_| scope.spawn(work)).collect();
+        let mut done = work();
+        for thread in threads {
+            done.extend(thread.join().expect("copying does not panic"));
+        }
+        done
+    });
+    done.sort_by_key(|(index, _)| *index);
+    let mut copied = Vec::with_capacity(paths.len());
+    for (_, result) in done {
+        copied.extend(result?);
+    }
+    Ok(copied)
+}
+
+fn copy_batch(from: &Root, paths: &[&str], to: &Root, read_ahead: bool) -> Result<Vec<Copied>, (String, io::Error)> {
+    // The folder of the last file, which most often holds the next one too.
+    let mut open: Option<(Option<&str>, Dir, Dir)> = None;
+    let mut copied = Vec::with_capacity(paths.len());
+    for path in paths {
+        let mut copy = || {
+            let folder = crate::path::parent(path);
+            if open.as_ref().is_none_or(|(last, ..)| *last != folder) {
+                let Parent::Found(source, _) = from.parent(path)? else { return Ok(Copied::Nothing) };
+                let Some((target, _)) = to.make_parent(path)? else {
+                    return Err(io::Error::new(ErrorKind::AlreadyExists, "a file is where a folder should go"));
+                };
+                open = Some((folder, source, target));
+            }
+            let (_, source, target) = open.as_ref().expect("opened above");
+            let name = folder.map_or(*path, |folder| &path[folder.len() + 1..]);
+            if !copy_entry(source, name, target)? {
+                return Ok(Copied::Nothing);
+            }
+            // A file may have become a link, or stopped being one, on the way.
+            let Some(meta) = stat(target, name)? else { return Ok(Copied::Nothing) };
+            if meta.is_symlink() {
+                return Ok(Copied::Link);
+            }
+            if read_ahead && meta.len() <= READ_AHEAD {
+                // Only to have it in memory: whoever needs it reports problems.
+                let _ = open_regular(target, name).and_then(|mut file| io::copy(&mut file, &mut io::sink()));
+            }
+            Ok(Copied::File)
+        };
+        copied.push(copy().map_err(|error| (path.to_string(), error))?);
+    }
+    Ok(copied)
+}
+
+/// Copies one file or symlink, sharing disk blocks where the system can.
+/// `Ok(false)` if the source is gone or is something else now.
+fn copy_entry(source_dir: &Dir, name: &str, dir: &Dir) -> io::Result<bool> {
+    let Some(meta) = stat(source_dir, name)? else { return Ok(false) };
     if !meta.is_file() && !meta.is_symlink() {
         return Ok(false);
     }
-    let Some((dir, target)) = to.make_parent(path)? else {
-        return Err(io::Error::new(ErrorKind::AlreadyExists, "a file is where a folder should go"));
-    };
     if meta.is_symlink() {
-        make_link(&dir, &read_link(&source_dir, name)?, target)?;
+        make_link(dir, &read_link(source_dir, name)?, name)?;
         return Ok(true);
     }
-    let mut source = match open_regular(&source_dir, name) {
+    let mut source = match open_regular(source_dir, name) {
         Err(e) if e.kind() == ErrorKind::NotFound => return Ok(false),
         other => other?,
     };
     #[cfg(target_vendor = "apple")]
-    if rustix::fs::fclonefileat(&source, &dir, target, rustix::fs::CloneFlags::empty()).is_ok() {
+    if rustix::fs::fclonefileat(&source, dir, name, rustix::fs::CloneFlags::empty()).is_ok() {
         return Ok(true);
     }
-    let mut copy = create_new(&dir, target)?;
+    let mut copy = create_new(dir, name)?;
     #[cfg(any(target_os = "linux", target_os = "android"))]
     let cloned = rustix::fs::ioctl_ficlone(&copy, &source).is_ok();
     #[cfg(not(any(target_os = "linux", target_os = "android")))]
@@ -546,4 +638,86 @@ fn make_writable(path: &Path) -> io::Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod copy_tests {
+    use super::*;
+    use std::fs;
+
+    fn roots(folder: &Path) -> (Root, Root) {
+        let [from, to] = ["from", "to"].map(|name| {
+            fs::create_dir(folder.join(name)).unwrap();
+            Root::open(&folder.join(name)).unwrap()
+        });
+        (from, to)
+    }
+
+    #[test]
+    fn copies_many_files_and_says_what_each_became() {
+        let folder = tempfile::tempdir().unwrap();
+        let (from, to) = roots(folder.path());
+        let mut paths: Vec<String> = (0..500).map(|n| format!("d{}/e{}/f{n}", n % 7, n % 3)).collect();
+        for path in &paths {
+            let path = from.path.join(path);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(&path, path.to_str().unwrap()).unwrap();
+        }
+        paths.extend(["d1/gone".into(), "gone/too".into(), "d2".into()]);
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink("e1/f1", from.path.join("d1/link")).unwrap();
+            paths.push("d1/link".into());
+        }
+        paths.sort();
+        let copied = copy_all(&from, &paths.iter().map(String::as_str).collect::<Vec<_>>(), &to, true).unwrap();
+        assert_eq!(copied.len(), paths.len());
+        for (path, copied) in paths.iter().zip(copied) {
+            match path.as_str() {
+                "d1/gone" | "gone/too" | "d2" => assert_eq!(copied, Copied::Nothing, "{path}"),
+                "d1/link" => {
+                    assert_eq!(copied, Copied::Link);
+                    assert_eq!(fs::read_link(to.path.join(path)).unwrap(), Path::new("e1/f1"));
+                }
+                _ => {
+                    assert_eq!(copied, Copied::File, "{path}");
+                    let read = |root: &Root| fs::read(root.path.join(path)).unwrap();
+                    assert_eq!(read(&from), read(&to), "{path}");
+                }
+            }
+        }
+        assert!(!to.path.join("gone").exists());
+    }
+
+    #[test]
+    fn names_the_file_that_could_not_be_copied() {
+        let folder = tempfile::tempdir().unwrap();
+        let (from, to) = roots(folder.path());
+        let paths: Vec<String> = (100..300).map(|n| format!("f{n}")).collect();
+        for path in &paths {
+            fs::write(from.path.join(path), "new").unwrap();
+        }
+        fs::write(to.path.join("f250"), "in the way").unwrap();
+        let paths: Vec<&str> = paths.iter().map(String::as_str).collect();
+        assert_eq!(copy_all(&from, &paths, &to, true).unwrap_err().0, "f250");
+        assert_eq!(fs::read(to.path.join("f250")).unwrap(), b"in the way");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn does_not_copy_through_a_linked_folder() {
+        let folder = tempfile::tempdir().unwrap();
+        let (from, to) = roots(folder.path());
+        let outside = folder.path().join("outside");
+        fs::create_dir(&outside).unwrap();
+        fs::write(outside.join("a"), "secret").unwrap();
+        std::os::unix::fs::symlink(&outside, from.path.join("d")).unwrap();
+        assert_eq!(copy_all(&from, &["d/a"], &to, true).unwrap(), [Copied::Nothing]);
+        fs::remove_file(from.path.join("d")).unwrap();
+        fs::create_dir(from.path.join("d")).unwrap();
+        fs::write(from.path.join("d/a"), "mine").unwrap();
+        std::os::unix::fs::symlink(&outside, to.path.join("d")).unwrap();
+        assert!(copy_all(&from, &["d/a"], &to, true).is_err());
+        assert_eq!(fs::read(outside.join("a")).unwrap(), b"secret");
+    }
 }

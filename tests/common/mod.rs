@@ -116,7 +116,9 @@ pub fn link_folder(target: &Path, link: &Path) {
 
 #[cfg(windows)]
 pub fn link_folder(target: &Path, link: &Path) {
-    let done = std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(link).arg(target).output().unwrap();
+    // `mklink` takes a slash for an option.
+    let plain = |path: &Path| path.to_str().unwrap().replace('/', "\\");
+    let done = Command::new("cmd").args(["/c", "mklink", "/J", &plain(link), &plain(target)]).output().unwrap();
     assert!(done.status.success(), "{done:?}");
 }
 

@@ -109,6 +109,7 @@ await task.makePrivate(['node_modules'])   // Python and Rust: make_private
 
 - Stop the task's processes that use the folder, and any install in the project,
   first. Only operations on the same task wait until the copy is made.
+- `info()` still lists the folder under `linked`.
 - The copy never lands. After the change to `package.json` has landed, install in the
   project too.
 - In a Python environment, run `python -m pip`, not `pip`: that script names the
@@ -120,6 +121,7 @@ version of `a`, not the project's. So if a listed folder holds such links, direc
 or in an `@scope`, the task gets a real folder with a link for each entry, and those
 to the project's packages lead to the task's.
 
+- A real `node_modules` in a task therefore does not mean that it installed something.
 - List each package's own `node_modules` too, such as `packages/a/node_modules`.
 - Packages added to the project later do not appear in tasks that have begun.
 - A package that git ignores, or a dependency that itself needs one of your packages,

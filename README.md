@@ -18,8 +18,7 @@ Each tile is a file, and each color is an agent. This is a sped-up replay of a
 [real run](bindings/python/examples/twelve_agents.py) with the library, in which
 scripts stood in for the agents: 96 changes, 1 conflict, 0 lost.
 
-> **Status: early.** 0.1.0 is the first release. No application uses it yet, and
-> its API may still change.
+> **Status: early.** Its API may still change.
 
 When agents share one project folder, they see each other's half-finished
 edits, and their builds and tests run against a mixture of everyone's work.
@@ -28,6 +27,8 @@ copy of the project and bring the finished changes back. It can:
 
 - **isolate:** each task works in its own folder, starting from the project as
   it is now, including uncommitted changes;
+- **share dependencies:** tasks can use the project's `node_modules` or `.venv`
+  through a link, without copying it;
 - **merge:** changes from different tasks, and your own edits made in the
   meantime, are combined with a three-way merge;
 - **report conflicts:** overlapping changes are returned for someone to
@@ -171,11 +172,23 @@ through it, never through environment variables:
   "dataDir": "/path/to/app-data",
   "exclude": ["*.iso"],
   "include": [".env"],
+  "link": ["node_modules"],
   "limits": { "maxFiles": 200000 },
   "history": { "keepContentsDays": 30 },
   "telemetry": { "endpoint": "http://localhost:4318" }
 }
 ```
+
+### Dependencies
+
+A task folder leaves out ignored folders such as `node_modules`. List them in `link`,
+and each task gets a link to the project's own folder, which takes no time or space.
+A task that installs packages first gets its own copy with `makePrivate`
+(`make_private` in Python and Rust). Neither is ever landed.
+
+**A write through the link changes the project's real folder**, so your sandbox must
+deny it. Without a sandbox, use `include`, which gives each task a copy. See
+[Dependencies](docs/configuration.md#dependencies).
 
 ## Who changed what
 

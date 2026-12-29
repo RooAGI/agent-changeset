@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { execFileSync, execSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -109,4 +110,54 @@ test('says who changed what', async (t) => {
   assert.equal((await store.history({ limit: 1 }))[0].actor.agent, 'person')
   await assert.rejects(store.history({ typo: 1 }), { code: 'invalid_options' })
   await assert.rejects(store.begin('u', { agent: '' }), { code: 'invalid_options' })
+})
+
+test('shares folders with the project', async (t) => {
+  const { project, options } = fixture(t)
+  mkdirSync(join(project, 'node_modules'))
+  writeFileSync(join(project, 'node_modules', 'x.js'), 'x\n')
+  const store = await Store.open({ ...options, link: ['node_modules', 'web/node_modules'] })
+  const task = await store.begin('t')
+  assert.equal(readFileSync(join(task.root, 'node_modules', 'x.js'), 'utf8'), 'x\n')
+  const { linked, missing } = await task.info()
+  assert.deepEqual({ linked, missing }, { linked: ['node_modules'], missing: ['web/node_modules'] })
+  const { changes, skipped } = await task.capture()
+  assert.deepEqual({ changes, skipped }, { changes: [], skipped: [{ path: 'node_modules', reason: 'linked' }] })
+  await task.discard()
+  assert.ok(existsSync(join(project, 'node_modules', 'x.js')))
+})
+
+test('a task runs its own version of packages that npm linked', async (t) => {
+  const { project, options } = fixture(t)
+  const put = (root, path, text) => {
+    mkdirSync(join(root, path, '..'), { recursive: true })
+    writeFileSync(join(root, path), text)
+  }
+  const code = (from) => `#!/usr/bin/env node\nmodule.exports = '${from}'\nif (require.main === module) console.log('${from}')\n`
+  put(project, '.gitignore', 'node_modules/\n')
+  put(project, 'package.json', JSON.stringify({ name: 'root', private: true, workspaces: ['packages/*'] }))
+  put(project, 'packages/a/package.json', JSON.stringify({ name: '@s/a', version: '1.0.0', main: 'a.js', bin: { 'run-a': 'a.js' } }))
+  put(project, 'packages/a/a.js', code('project'))
+  put(project, 'packages/b/package.json', JSON.stringify({ name: 'b', version: '1.0.0', dependencies: { '@s/a': '1.0.0' } }))
+  put(project, 'packages/b/b.js', "console.log(require('@s/a'))\n")
+  execSync('npm install --offline --no-audit --no-fund', { cwd: project })
+
+  const store = await Store.open({ ...options, link: ['node_modules'] })
+  const task = await store.begin('t')
+  put(task.root, 'packages/a/a.js', code('task'))
+  const b = (root) => execFileSync(process.execPath, ['packages/b/b.js'], { cwd: root, encoding: 'utf8' }).trim()
+  const command = (root) => execSync('npx --no-install run-a', { cwd: root, encoding: 'utf8' }).trim()
+  assert.deepEqual([b(task.root), command(task.root)], ['task', 'task'])
+  assert.deepEqual([b(project), command(project)], ['project', 'project'])
+  assert.deepEqual((await task.capture()).changes.map(({ path }) => path), ['packages/a/a.js'])
+  // Installs a package in its own copy.
+  await task.makePrivate(['node_modules'])
+  put(task.root, 'packages/c/package.json', JSON.stringify({ name: 'c', version: '1.0.0', main: 'c.js' }))
+  put(task.root, 'packages/c/c.js', '')
+  execSync('npm install --offline --no-audit --no-fund', { cwd: task.root })
+  assert.ok(existsSync(join(task.root, 'node_modules', 'c', 'c.js')))
+  assert.ok(!existsSync(join(project, 'node_modules', 'c')))
+  assert.deepEqual([b(task.root), command(task.root), b(project)], ['task', 'task', 'project'])
+  await task.discard()
+  assert.equal(b(project), 'project')
 })

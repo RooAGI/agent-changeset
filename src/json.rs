@@ -47,6 +47,7 @@ pub fn error_paths(error: &crate::Error) -> Option<&[String]> {
         crate::Error::Unresolved(names)
         | crate::Error::TaskFolderChanged(names)
         | crate::Error::UnlandedWork(names) => Some(names),
+        crate::Error::CannotLink { path, .. } => Some(std::slice::from_ref(path)),
         _ => None,
     }
 }

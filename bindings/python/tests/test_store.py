@@ -158,6 +158,23 @@ class StoreTest(unittest.TestCase):
         config.write_text(json.dumps({"projectRoot": str(self.project), "dataDir": str(self.temp / "data")}))
         self.assertEqual(len(Store.from_config(config).list()), 1)
 
+    def test_shares_folders_with_the_project(self):
+        self.write(self.project, "node_modules/x.js", "x\n")
+        store = self.open(link=["node_modules", "web/node_modules"])
+        task = store.begin("t")
+        self.assertEqual((task.root / "node_modules/x.js").read_bytes(), b"x\n")
+        info = task.info()
+        self.assertEqual((info["linked"], info["missing"]), (["node_modules"], ["web/node_modules"]))
+        captured = task.capture()
+        self.assertEqual(captured["changes"], [])
+        self.assertEqual(captured["skipped"], [{"path": "node_modules", "reason": "linked"}])
+        task.make_private(["node_modules"])
+        self.write(task.root, "node_modules/x.js", "task\n")
+        self.assertEqual((self.project / "node_modules/x.js").read_bytes(), b"x\n")
+        self.fails("invalid_path", task.make_private, ["web"])
+        task.discard()
+        self.assertTrue((self.project / "node_modules/x.js").exists())
+
     def test_threads(self):
         store = self.open()
         problems = []

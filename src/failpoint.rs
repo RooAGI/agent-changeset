@@ -13,6 +13,8 @@ mod imp {
         Stop,
         /// End the process at once.
         Abort,
+        /// Go on after calling this.
+        Call(fn()),
     }
 
     thread_local! {
@@ -39,6 +41,11 @@ mod imp {
             Some((step, action)) if step == count => match action {
                 Action::Stop => Err(crate::Error::Stopped),
                 Action::Abort => std::process::abort(),
+                Action::Call(act) => {
+                    PLAN.set(None);
+                    act();
+                    Ok(())
+                }
             },
             _ => Ok(()),
         }

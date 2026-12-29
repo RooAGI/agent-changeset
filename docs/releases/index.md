@@ -8,8 +8,8 @@
 3. Tag that commit:
 
     ```sh
-    git tag -a v0.1.2 -m "Agent Changeset v0.1.2"
-    git push origin v0.1.2
+    git tag -a v0.2.0 -m "Agent Changeset v0.2.0"
+    git push origin v0.2.0
     ```
 
 The tag starts [`publish.yml`](https://github.com/RooAGI/agent-changeset/blob/main/.github/workflows/publish.yml).

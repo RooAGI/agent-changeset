@@ -19,7 +19,9 @@ What the library promises, how it keeps those promises, and where they end.
    exists exactly when the change does.
 
 Operations on one store take turns, across threads and processes, through a file
-lock.
+lock. Each task also has a lock, always taken first. `make_private`, which can take
+long and changes only the task's folder, holds just that one while it copies, so
+other tasks go on.
 
 ### Where they end
 
@@ -45,6 +47,7 @@ current user only.
     format              version of this layout
     project             the project's path
     lock
+    locks/              one file for each task, or a few that share it
     objects.git/        a private bare repository with all snapshots
     changesets/<id>/state.json
     journal/<id>.json   operations in progress; normally empty
@@ -75,6 +78,23 @@ project can re-include a file with `!.env`.
 
 Files matching `include`, or the project's `.worktreeinclude`, are lent to the
 task folder and never come back, even if the task edits the ignore rules.
+
+Folders in `link` are links to the project's own, by absolute path (on Windows,
+junctions), made after the
+base snapshot. The paths are kept with the changeset, and nothing at or in them is
+read into a snapshot, whatever the task puts there. `link` adds paths to a
+task that has begun, and saves them before it makes the links. Where disks ignore letter case,
+so does this rule. A folder that holds links to the project's own packages, as in an npm
+workspace, is made in the task with a link for each entry instead, so that the task
+uses its own version of those packages. State with links has version 2, which 0.1.x refuses to read; it
+would take the links for changes. Without links it stays version 1.
+
+`make_private` copies such a folder of the project, never what a link in the task
+leads to, into `.agent-changeset/` in the task folder. It flushes the copy, moves the
+link out of the way and the copy in. What is a link and what is a copy is read from
+the disk. If it is interrupted, the next `capture`, `merge` or `make_private` puts
+back a link whose copy did not arrive, and removes the rest. Links in the folder that
+lead out of it lead to the task's version of their target, or else to the same place.
 
 A file that changes while it is read makes the snapshot start over, and after
 four tries fail with `Busy`. Submodules, nested repositories and projects over
@@ -156,6 +176,8 @@ program are trusted.
 | inherited `GIT_*` variables redirect git | removed for git processes; none are read or set |
 | pipes and devices that block a reader | never opened; reported as skipped |
 | huge projects | limits on file count and sizes |
+| a task replaces a linked folder to change the project's | nothing at that path is captured or landed |
+| a task writes through a link into the project | not prevented: the sandbox must deny it |
 | terminal codes in names | replaced by the command before printing |
 
 A task that can write to the data folder can defeat all of this, so sandboxes
@@ -167,6 +189,7 @@ must deny it. This library is not a sandbox.
 - `tests/crash.rs`: stops every operation at each of its steps, reopens the store
   and checks that the project is entirely old or entirely new. Also stops the
   recovery, and edits files between crash and recovery.
+- `tests/links.rs`: folders a task shares with the project.
 - `tests/kill.rs`: the same for landings, by ending a real process.
 - `tests/history.rs`: records, queries, the command and telemetry.
 - `tests/conformance.rs`: corner cases and seeded random edits, whose results must

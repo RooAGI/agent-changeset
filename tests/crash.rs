@@ -209,6 +209,193 @@ fn discard() {
     );
 }
 
+/// Whatever is interrupted, the project's side of a link is not touched, and a
+/// task has either all of its links or does not exist.
+mod links {
+    use super::*;
+
+    fn store(fixture: &Fixture) -> Result<Store> {
+        let mut options = fixture.options();
+        options.link = vec!["node_modules".into(), "web/node_modules".into()];
+        Store::open(options)
+    }
+
+    fn dependencies(fixture: &Fixture) {
+        for path in [".gitignore", "node_modules/p/i.js", "web/node_modules/q/i.js"] {
+            write(&fixture.project, path, "node_modules/\n");
+        }
+        // A package of the project, so the folder is linked entry by entry.
+        write(&fixture.project, "packages/a/i.js", "a\n");
+        write(&fixture.project, "web/w.txt", "w\n");
+        link_inside(&fixture.project, "node_modules/a", "packages/a");
+    }
+
+    fn intact(fixture: &Fixture, step: usize) {
+        let wanted = self::fixture();
+        dependencies(&wanted);
+        let files = |fixture: &Fixture| {
+            let mut files = tree(&fixture.project);
+            // Absolute on Windows, so not the same in both.
+            files.retain(|_, text| !text.starts_with("-> "));
+            files
+        };
+        assert_eq!(files(fixture), files(&wanted), "step {step}");
+        assert_eq!(read(&fixture.project, "node_modules/a/i.js"), "a\n", "step {step}");
+    }
+
+    fn linked(task: &Changeset, step: usize) {
+        for path in ["node_modules/a", "node_modules/p", "web/node_modules"] {
+            assert!(task.root().join(path).is_symlink(), "step {step}: {path}");
+        }
+        assert!(task.capture().unwrap().changes.is_empty(), "step {step}");
+        write(task.root(), "packages/a/i.js", "task\n");
+        assert_eq!(read(task.root(), "node_modules/a/i.js"), "task\n", "step {step}");
+    }
+
+    #[test]
+    fn begin_with_links() {
+        at_every_step(
+            dependencies,
+            |fixture, ()| store(fixture)?.begin("t").map(drop),
+            |fixture, step| {
+                let store = store(fixture).unwrap();
+                intact(fixture, step);
+                let task = store.get("t").or_else(|_| store.begin("t")).unwrap_or_else(|e| panic!("step {step}: {e}"));
+                linked(&task, step);
+                task.discard().unwrap();
+                intact(fixture, step);
+            },
+        );
+    }
+
+    #[test]
+    fn make_private() {
+        let folders = ["node_modules".to_string(), "web/node_modules".to_string()];
+        at_every_step(
+            |fixture| {
+                dependencies(fixture);
+                store(fixture).unwrap().begin("t").unwrap()
+            },
+            |_, task| task.make_private(&folders),
+            |fixture, step| {
+                let store = store(fixture).unwrap();
+                intact(fixture, step);
+                let task = store.get("t").unwrap();
+                let whole = |step: usize| {
+                    for path in ["node_modules/p/i.js", "web/node_modules/q/i.js"] {
+                        assert_eq!(read(task.root(), path), "node_modules/\n", "step {step}: {path}");
+                    }
+                };
+                // Any operation repairs it, whether or not the copy is wanted still.
+                if step % 2 == 0 {
+                    assert!(task.capture().unwrap().changes.is_empty(), "step {step}");
+                    whole(step);
+                    assert!(!task.root().join(".agent-changeset").exists(), "step {step}");
+                }
+                task.make_private(&folders).unwrap();
+                whole(step);
+                for path in ["node_modules/p/i.js", "web/node_modules/q/i.js"] {
+                    write(task.root(), path, "task\n");
+                }
+                assert!(!task.root().join(".agent-changeset").exists(), "step {step}");
+                intact(fixture, step);
+                task.discard().unwrap();
+                intact(fixture, step);
+            },
+        );
+    }
+
+    /// At every step of a copy, another task begins and lands.
+    #[test]
+    fn others_go_on_while_a_copy_is_made() {
+        use std::sync::{mpsc, Mutex};
+        static OTHER: Mutex<Option<StoreOptions>> = Mutex::new(None);
+        fn other() {
+            let options = OTHER.lock().unwrap().clone().unwrap();
+            let (done, finished) = mpsc::channel();
+            std::thread::spawn(move || {
+                let project = options.project_root.clone();
+                let task = Store::open(options).unwrap().begin("other").unwrap();
+                write(task.root(), "z.txt", "other\n");
+                land_all(&task);
+                task.discard().unwrap();
+                done.send(read(&project, "z.txt")).unwrap();
+            });
+            let landed = finished.recv_timeout(std::time::Duration::from_secs(30));
+            assert_eq!(landed.expect("the other task has to wait for the copy"), "other\n");
+            *OTHER.lock().unwrap() = None;
+        }
+        let folders = ["node_modules".to_string(), "web/node_modules".to_string()];
+        for step in 0.. {
+            assert!(step < 200);
+            let fixture = fixture();
+            dependencies(&fixture);
+            let task = store(&fixture).unwrap().begin("t").unwrap();
+            *OTHER.lock().unwrap() = Some(fixture.options());
+            arm(step, Fail::Call(other));
+            task.make_private(&folders).unwrap();
+            disarm();
+            for path in ["node_modules/p/i.js", "web/node_modules/q/i.js"] {
+                write(task.root(), path, "task\n");
+                assert_eq!(read(&fixture.project, path), "node_modules/\n", "step {step}");
+            }
+            assert!(task.capture().unwrap().changes.is_empty(), "step {step}");
+            if OTHER.lock().unwrap().is_some() {
+                assert!(step > 3, "only {step} steps: are failpoints missing?");
+                return;
+            }
+        }
+    }
+
+    #[test]
+    fn link_later() {
+        let folders = ["node_modules".to_string(), "web/node_modules".to_string()];
+        at_every_step(
+            |fixture| {
+                write(&fixture.project, "web/w.txt", "w\n");
+                let task = fixture.store().begin("t").unwrap();
+                dependencies(fixture);
+                task
+            },
+            |_, task| task.link(&folders),
+            |fixture, step| {
+                let task = fixture.store().get("t").unwrap();
+                intact(fixture, step);
+                assert!(task.capture().unwrap().changes.is_empty(), "step {step}");
+                assert!(!task.root().join(".agent-changeset").exists(), "step {step}");
+                task.link(&folders).unwrap();
+                assert_eq!(task.info().unwrap().linked, folders, "step {step}");
+                for path in ["node_modules/p/i.js", "web/node_modules/q/i.js"] {
+                    assert_eq!(read(task.root(), path), "node_modules/\n", "step {step}: {path}");
+                }
+                task.discard().unwrap();
+                intact(fixture, step);
+            },
+        );
+    }
+
+    #[test]
+    fn discard_with_links() {
+        at_every_step(
+            |fixture| {
+                dependencies(fixture);
+                store(fixture).unwrap().begin("t").unwrap()
+            },
+            |_, task| task.discard(),
+            |fixture, step| {
+                let store = store(fixture).unwrap();
+                intact(fixture, step);
+                if let Ok(task) = store.get("t") {
+                    linked(&task, step);
+                    task.discard().unwrap();
+                }
+                assert!(store.list().unwrap().is_empty());
+                intact(fixture, step);
+            },
+        );
+    }
+}
+
 /// The person edits a file between the crash and the restart. That edit must
 /// survive whatever recovery decides.
 #[test]

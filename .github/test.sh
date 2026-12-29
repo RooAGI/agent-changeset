@@ -6,7 +6,7 @@ suite() {
   case "$1" in
     # With real disk flushes.
     behavior)
-      cargo test --locked --no-fail-fast --lib --bins --test changesets --test history
+      cargo test --locked --no-fail-fast --lib --bins --test changesets --test history --test links
       cargo test --locked --doc
       ;;
     conformance) cargo test --locked --test conformance ;;

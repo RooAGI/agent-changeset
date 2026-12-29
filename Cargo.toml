@@ -5,7 +5,7 @@ resolver = "2"
 
 [package]
 name = "agent-changeset"
-version = "0.1.2"
+version = "0.2.0"
 edition = "2021"
 rust-version = "1.89"
 license = "Apache-2.0"
@@ -35,6 +35,9 @@ ureq = { version = "3", default-features = false, features = ["rustls"], optiona
 
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1", features = ["fs"] }
+
+[target.'cfg(windows)'.dependencies]
+junction = { version = "2", default-features = false }
 
 [dev-dependencies]
 tempfile = "3"

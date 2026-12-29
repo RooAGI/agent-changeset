@@ -25,6 +25,9 @@ pub enum Error {
     /// The project cannot be isolated; work in it one task at a time instead.
     #[error("this project cannot be isolated: {0}")]
     Unsupported(String),
+    /// A folder of the `link` option holds project files, or is not a folder.
+    #[error("{path:?} cannot be linked: {reason}")]
+    CannotLink { path: String, reason: &'static str },
     #[error("the project is over a limit: {0}")]
     LimitExceeded(String),
     #[error("files kept changing while they were being read; try again when the folder is quiet")]
@@ -65,6 +68,7 @@ impl Error {
             Error::NotFound(_) => "not_found",
             Error::InvalidPath { .. } => "invalid_path",
             Error::Unsupported(_) => "unsupported",
+            Error::CannotLink { .. } => "cannot_link",
             Error::LimitExceeded(_) => "limit_exceeded",
             Error::Busy => "busy",
             Error::TaskFolderChanged(_) => "task_folder_changed",

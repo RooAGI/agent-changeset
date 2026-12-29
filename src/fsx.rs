@@ -128,6 +128,28 @@ impl Root {
         Ok(true)
     }
 
+    /// The folder at `path`, for paths in it. None if something else is there.
+    pub fn folder(&self, path: &str) -> io::Result<Option<Root>> {
+        let Parent::Found(dir, name) = self.parent(path)? else { return Ok(None) };
+        match dir.open_dir_nofollow(name) {
+            Ok(dir) => Ok(Some(Root { dir, path: self.path.join(path) })),
+            Err(error) => match stat(&dir, name)? {
+                Some(meta) if meta.is_dir() => Err(error),
+                _ => Ok(None),
+            },
+        }
+    }
+
+    /// Like [`Root::folder`], created if needed.
+    pub fn make_folder(&self, path: &str) -> io::Result<Root> {
+        if self.make_dir(path)? {
+            if let Some(folder) = self.folder(path)? {
+                return Ok(folder);
+            }
+        }
+        Err(io::Error::new(ErrorKind::AlreadyExists, "something else is where a folder should go"))
+    }
+
     /// Parent folders of `path` that do not exist yet, outermost first.
     pub fn missing_parents(&self, path: &str) -> io::Result<Vec<String>> {
         let mut missing = Vec::new();
@@ -308,6 +330,51 @@ pub(crate) fn make_link(dir: &Dir, target: &str, name: &str) -> io::Result<()> {
     {
         dir.symlink_file(target.replace('/', "\\"), name)
     }
+}
+
+/// Makes `path` a link to a folder, or to a file. The target is an absolute path. Only for
+/// folders that no task uses yet: on Windows it goes by path, not by handle.
+pub(crate) fn link_to(target: &Path, is_dir: bool, root: &Root, path: &str) -> io::Result<()> {
+    let Some((dir, name)) = root.make_parent(path)? else {
+        return Err(io::Error::new(ErrorKind::AlreadyExists, "a file is where a folder should go"));
+    };
+    #[cfg(unix)]
+    {
+        let _ = is_dir;
+        dir.symlink_contents(target, name)
+    }
+    // A symlink needs a special right there; a junction does not.
+    #[cfg(windows)]
+    {
+        if !is_dir {
+            return std::os::windows::fs::symlink_file(target, root.path.join(path));
+        }
+        let _ = (dir, name);
+        junction::create(target, root.path.join(path))
+    }
+}
+
+/// Gives a copied folder the permissions of the original; its owner can always
+/// write to it, or it could not be deleted.
+#[cfg(unix)]
+pub(crate) fn copy_mode(from: &Root, to: &Root, folder: &str) -> io::Result<()> {
+    use rustix::fs::{fchmod, fstat, openat, Mode, OFlags};
+    // Again by `.`, because on Linux the handles of folders cannot do this.
+    let open = |root: &Root| -> io::Result<_> {
+        let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC;
+        if folder.is_empty() {
+            return Ok(openat(&root.dir, ".", flags, Mode::empty())?);
+        }
+        let folder = root.folder(folder)?.ok_or(ErrorKind::NotFound)?;
+        Ok(openat(&folder.dir, ".", flags, Mode::empty())?)
+    };
+    let mode = Mode::from_raw_mode(fstat(open(from)?)?.st_mode) & (Mode::RWXU | Mode::RWXG | Mode::RWXO);
+    Ok(fchmod(open(to)?, mode | Mode::RWXU)?)
+}
+
+#[cfg(not(unix))]
+pub(crate) fn copy_mode(_: &Root, _: &Root, _: &str) -> io::Result<()> {
+    Ok(())
 }
 
 /// Sets the execute bits the way git does: for everyone who can read.

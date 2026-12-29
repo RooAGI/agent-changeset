@@ -51,6 +51,19 @@ pub(crate) fn parent(path: &str) -> Option<&str> {
     path.rsplit_once('/').map(|(parent, _)| parent)
 }
 
+/// Whether `path` is `folder` or in it. Letter case does not count where disks
+/// usually ignore it: another spelling would reach the same folder.
+pub(crate) fn within(folder: &str, path: &str) -> bool {
+    if cfg!(any(windows, target_vendor = "apple")) {
+        return starts(&folder.to_lowercase(), &path.to_lowercase());
+    }
+    starts(folder, path)
+}
+
+fn starts(folder: &str, path: &str) -> bool {
+    path.strip_prefix(folder).is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+}
+
 /// Why landing a change needs someone's approval.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -102,7 +115,7 @@ pub(crate) fn sensitive(path: &str, link_target: Option<&str>) -> Option<Sensiti
     None
 }
 
-fn leads_outside(path: &str, target: &str) -> bool {
+pub(crate) fn leads_outside(path: &str, target: &str) -> bool {
     let target = if cfg!(windows) { target.replace('\\', "/") } else { target.to_string() };
     if target.starts_with('/') || (cfg!(windows) && target.contains(':')) {
         return true;
@@ -139,6 +152,13 @@ mod tests {
         for path in ["a", "a/b.txt", ".gitignore", ".github/x", "a/.agent-changeset", "git", "é/ü"] {
             assert!(check(path).is_ok(), "{path:?}");
         }
+    }
+
+    #[test]
+    fn knows_what_is_in_a_folder() {
+        assert!(within("a/b", "a/b") && within("a/b", "a/b/c"));
+        assert!(!within("a/b", "a/bc") && !within("a/b", "a"));
+        assert_eq!(within("a/b", "A/B/c"), cfg!(any(windows, target_vendor = "apple")));
     }
 
     #[test]

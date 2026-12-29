@@ -80,7 +80,7 @@ class Changeset:
         return pathlib.Path(self._native.root)
 
     def info(self) -> Dict[str, Any]:
-        """Its ``status``, ``conflicts``, ``actor``, ``created_ms``, ``can_undo`` and more."""
+        """Its ``status``, ``conflicts``, ``actor``, ``created_ms``, ``can_undo``, ``linked`` and more."""
         return self._native.info()
 
     def capture(self) -> Dict[str, Any]:
@@ -93,6 +93,20 @@ class Changeset:
         The outcome is ``clean``, with ``changes``, or ``conflicts``, with ``conflicts``.
         """
         return self._native.merge()
+
+    def link(self, folders: Iterable[str]) -> None:
+        """Links more folders, as the ``link`` option does; such as dependencies installed since.
+
+        Does nothing where the task already has something.
+        """
+        self._native.link(_paths(folders))
+
+    def make_private(self, folders: Iterable[str]) -> None:
+        """Replaces links to folders of ``link`` with copies of the task's own.
+
+        The task can then write to them; to install packages, for example. They never land.
+        """
+        self._native.make_private(_paths(folders))
 
     def merged(self) -> Optional[Dict[str, Any]]:
         """The current clean merge, if there is one."""
@@ -135,6 +149,7 @@ class Store:
         git: Optional[StrPath] = None,
         exclude: Iterable[str] = (),
         include: Iterable[str] = (),
+        link: Iterable[str] = (),
         default_excludes: bool = True,
         worktrees: bool = True,
         limits: Optional[Mapping[str, int]] = None,
@@ -143,7 +158,8 @@ class Store:
     ) -> None:
         """Opens the store, and completes or takes back what a crash interrupted.
 
-        ``data_dir`` is private to the application. ``limits`` can have
+        ``data_dir`` is private to the application. ``link`` names folders a task
+        shares with the project; a sandbox must deny writes to them. ``limits`` can have
         ``max_files``, ``max_file_bytes`` and ``max_total_bytes``; ``history`` has
         ``keep_contents_days``; ``telemetry`` has ``endpoint``, ``headers`` and
         ``service_name``.
@@ -157,6 +173,7 @@ class Store:
                     "git": None if git is None else os.fspath(git),
                     "exclude": _paths(exclude),
                     "include": _paths(include),
+                    "link": _paths(link),
                     "default_excludes": default_excludes,
                     "worktrees": worktrees,
                     "limits": None if limits is None else _camel(limits),

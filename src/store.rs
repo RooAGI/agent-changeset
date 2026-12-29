@@ -2,13 +2,16 @@ use crate::error::Context;
 use crate::fsx::{self, Copied, FileState, Root};
 use crate::git::{self, Blob, BlobKind, Git, UserRepo};
 use crate::history::{self, Action, Actor, FileChange, HistoryOptions, HistoryQuery, Log, Record, Seen};
+use crate::links;
 use crate::land::{blob_state, Applied, Changed, Direction, Lander, New, Plan, Recovery};
+use crate::private;
 use crate::path::{self, Sensitive, STAGE_DIR};
 use crate::scan::{self, Entry, Limits, Rules, Scan, Skipped};
 use crate::telemetry::{Note, Telemetry, TelemetryOptions};
-use crate::state::{self, ChangesetState, Conflict, LandedAt, Status, STATE_VERSION};
+use crate::state::{self, ChangesetState, Conflict, LandedAt, Status, LINKED_VERSION, STATE_VERSION};
 use crate::{failpoint, Error, Result};
 use cap_fs_ext::DirExt;
+use ignore::gitignore::Gitignore;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
@@ -22,6 +25,10 @@ const CONFLICTS: &str = "conflicts";
 /// A list of ignored files to copy into task folders, in the project itself.
 const INCLUDE_FILE: &str = ".worktreeinclude";
 const TRIES: u32 = 4;
+/// Files that lock one task each, or a few that share a file. A fixed number, as
+/// deleting a lock file that others wait for would break the lock.
+const TASK_LOCKS: u8 = 64;
+const LOCKS: &str = "locks";
 
 /// The store's configuration. It can be read from a file: every field but the
 /// first two has a default.
@@ -46,6 +53,15 @@ pub struct StoreOptions {
     /// lists. They are never captured or landed.
     #[serde(default)]
     pub include: Vec<String>,
+    /// Folders a task shares with the project instead of getting its own copy,
+    /// such as `node_modules`: exact paths, not patterns. Never captured or
+    /// landed. On Windows the project must be on a local disk.
+    ///
+    /// The task gets a link, and **writing through it changes the project's
+    /// folder**. This library cannot prevent that: a sandbox has to. Without one,
+    /// use `include`.
+    #[serde(default)]
+    pub link: Vec<String>,
     /// Leave out common secrets, caches and system files. On by default.
     #[serde(default = "yes")]
     pub default_excludes: bool,
@@ -75,6 +91,7 @@ impl StoreOptions {
             git: None,
             exclude: Vec::new(),
             include: Vec::new(),
+            link: Vec::new(),
             default_excludes: true,
             worktrees: true,
             limits: Limits::default(),
@@ -175,6 +192,11 @@ pub struct ChangesetInfo {
     pub created_ms: u64,
     pub actor: Option<Actor>,
     pub worktree: bool,
+    /// Folders the task shares with the project.
+    pub linked: Vec<String>,
+    /// Folders that were to be linked, but that the project did not have, or the
+    /// task has no place for or something else at.
+    pub missing: Vec<String>,
     pub conflicts: Vec<Conflict>,
     pub can_undo: bool,
 }
@@ -284,6 +306,23 @@ fn retry<T>(mut attempt: impl FnMut() -> Result<T>) -> Result<T> {
     }
 }
 
+/// Whether the task has the folder around `path`. If not, all of it is left out
+/// of the task, as build output is, and a link there would be in the way.
+fn place(task: &Root, path: &str) -> Result<bool> {
+    let Some(folder) = path::parent(path) else { return Ok(true) };
+    Ok(task.state_shallow(folder).context(|| format!("read {folder}"))?.is_some_and(|meta| meta.is_dir()))
+}
+
+fn check_links(links: &[String]) -> Result<()> {
+    for (index, link) in links.iter().enumerate() {
+        path::check(link)?;
+        if let Some(other) = links[..index].iter().find(|other| path::within(other, link) || path::within(link, other)) {
+            return Err(Error::InvalidOptions(format!("link lists {link:?} and {other:?}, and one holds the other")));
+        }
+    }
+    Ok(())
+}
+
 /// The store of the project at `root`, in the data folder.
 pub(crate) fn store_folder(data: &Path, root: &Path) -> PathBuf {
     data.join("projects").join(project_key(root))
@@ -320,6 +359,7 @@ impl Store {
     /// Opens the store of a project, creating it if needed, and completes or
     /// takes back anything an earlier crash interrupted.
     pub fn open(options: StoreOptions) -> Result<Store> {
+        check_links(&options.link)?;
         let telemetry = options.telemetry.as_ref().map(Telemetry::start).transpose()?;
         let git_exe = options.git.clone().unwrap_or_else(|| PathBuf::from("git"));
         git::check_version(&git_exe)?;
@@ -349,7 +389,7 @@ impl Store {
         }
         let changesets = folder.join("changesets");
         let lander = Lander { journals: folder.join("journal"), rescued: folder.join("rescued"), log: Log::new(history::folder(&folder)) };
-        for path in [&folder, &changesets, &history::folder(&folder), &lander.journals, &lander.rescued, &workspaces] {
+        for path in [&folder, &changesets, &folder.join(LOCKS), &history::folder(&folder), &lander.journals, &lander.rescued, &workspaces] {
             private_dir(path)?;
         }
         let (guard, _) = Guard::take(&folder)?;
@@ -488,6 +528,8 @@ impl Store {
     /// if a changeset holds work that is not in the project.
     /// Other handles on this store must not be used afterwards.
     pub fn destroy(self, force: bool) -> Result<()> {
+        // In order, so that two of these cannot wait for each other.
+        let tasks = (0..TASK_LOCKS).map(|number| self.inner.lock_file(number)).collect::<Result<Vec<_>>>()?;
         let guard = self.inner.lock()?;
         if !force {
             let mut unlanded = Vec::new();
@@ -513,7 +555,7 @@ impl Store {
             self.inner.remove(state)?;
         }
         // Windows does not delete an open file.
-        drop(guard);
+        drop((guard, tasks));
         for path in [&self.inner.workspaces, &self.inner.folder] {
             fsx::remove_tree(path).context(|| format!("delete {}", path.display()))?;
         }
@@ -530,6 +572,8 @@ fn info(state: ChangesetState) -> ChangesetInfo {
         created_ms: state.created_ms,
         actor: state.actor,
         worktree: state.worktree,
+        linked: state.linked,
+        missing: state.missing,
         conflicts: state.conflicts,
     }
 }
@@ -557,6 +601,22 @@ impl Guard {
 }
 
 impl Inner {
+    /// Held while a task's folder is used. Always taken before the store's own
+    /// lock, so that long work on one task need not hold up the others.
+    fn lock_task(&self, id: &str) -> Result<File> {
+        // Some disks take `T` and `t` for the same task.
+        let hash = fsx::hash(&mut id.to_ascii_lowercase().as_bytes()).context(|| "lock the task".into())?;
+        self.lock_file(u8::from_str_radix(&hash[..2], 16).unwrap_or(0) % TASK_LOCKS)
+    }
+
+    fn lock_file(&self, number: u8) -> Result<File> {
+        let what = || "lock the task".to_string();
+        let path = self.folder.join(LOCKS).join(number.to_string());
+        let file = File::options().read(true).write(true).create(true).truncate(false).open(path).context(what)?;
+        file.lock().context(what)?;
+        Ok(file)
+    }
+
     fn lock(&self) -> Result<Guard> {
         let (guard, died) = Guard::take(&self.folder)?;
         if died {
@@ -682,7 +742,7 @@ impl Inner {
         let withheld: BTreeSet<&str> = plans
             .iter()
             .map(|plan| plan.path.as_str())
-            .filter(|path| scan::left_out(root, &rules, &include, &tracked, path))
+            .filter(|path| scan::left_out(root, &rules, &include, &tracked, path, false))
             .collect();
         let kept = || plans.iter().filter(|plan| !withheld.contains(plan.path.as_str()));
         let mut modes = BTreeMap::new();
@@ -841,6 +901,8 @@ impl Inner {
                 None => false,
             },
             include: self.include_lines(&project),
+            linked: Vec::new(),
+            missing: Vec::new(),
             base: String::new(),
             task: String::new(),
             merged: None,
@@ -863,8 +925,9 @@ impl Inner {
         let include = scan::compile_include(&state.include)?;
         let rules = self.rules(repo)?;
         let tracked = repo.map(UserRepo::tracked).transpose()?.unwrap_or_default();
-        let files = scan::scan(project, &rules, &include, &tracked)?.files;
-        let included = scan::included(project, &include, &files)?;
+        state.linked = self.choose_links(project, &rules, &include, &tracked, &self.options.link, state)?;
+        let files = scan::scan(project, &rules, &include, &tracked, &state.linked)?.files;
+        let included = scan::included(project, &include, &files, &state.linked)?;
         if let (true, Some(repo)) = (state.worktree, repo) {
             repo.add_worktree(&state.root)?;
         } else {
@@ -892,6 +955,18 @@ impl Inner {
         self.keep(&state.id, &base)?;
         self.notice(project, &base)?;
         copy(&included.iter().map(String::as_str).collect::<Vec<_>>(), false)?;
+        // Last, so that nothing above can write through one.
+        let mut linked = Vec::new();
+        for path in std::mem::take(&mut state.linked) {
+            if place(&task, &path)? { linked.push(path) } else { state.missing.push(path) }
+        }
+        state.linked = linked;
+        if !state.linked.is_empty() {
+            state.version = LINKED_VERSION;
+        }
+        for path in &state.linked {
+            links::link(project, &task, &task, path, &state.linked)?;
+        }
         // Files a power cut emptied would look like changes made by the task.
         let parent = self.workspaces.parent().unwrap_or(&self.workspaces);
         fsx::flush_tree(&state.root, parent).context(|| "flush the task folder".into())?;
@@ -899,6 +974,114 @@ impl Inner {
         state.task = base;
         state.status = Status::Open;
         self.save(state)
+    }
+
+    /// Decides which of `folders` to link. Refuses those that hold project files:
+    /// the task's changes to them would silently be lost.
+    fn choose_links(
+        &self,
+        project: &Root,
+        rules: &Rules,
+        include: &Gitignore,
+        tracked: &BTreeMap<String, bool>,
+        folders: &[String],
+        state: &mut ChangesetState,
+    ) -> Result<Vec<String>> {
+        let mut listings = BTreeMap::new();
+        let mut chosen = Vec::new();
+        for path in folders {
+            let refuse = |reason| Err(Error::CannotLink { path: path.clone(), reason });
+            let meta = project.state_shallow(path).context(|| format!("read {path}"))?;
+            // Under another spelling, rules and snapshots would not know it.
+            let Some(meta) = meta.filter(|_| scan::listed(project, path, &mut listings)) else {
+                if !state.missing.contains(path) {
+                    state.missing.push(path.clone());
+                }
+                continue;
+            };
+            if !meta.is_dir() {
+                return refuse("it is not a folder");
+            }
+            if tracked.keys().any(|file| path::within(path, file)) {
+                return refuse("git tracks files in it, or the task's changes include some");
+            }
+            if !scan::left_out(project, rules, include, tracked, path, true) {
+                return refuse("it is not ignored, so it holds project files");
+            }
+            chosen.push(path.clone());
+        }
+        Ok(chosen)
+    }
+
+    fn link(&self, mut state: ChangesetState, folders: &[String]) -> Result<()> {
+        let mut all = state.linked.clone();
+        let mut wanted: Vec<String> = Vec::new();
+        for folder in folders.iter().filter(|folder| !state.linked.contains(folder)) {
+            if !wanted.contains(folder) {
+                wanted.push(folder.clone());
+                all.push(folder.clone());
+            }
+        }
+        check_links(&all)?;
+        let (project, task) = (self.project()?, Root::open(&state.root).context(|| "open the task folder".into())?);
+        private::settle(&task)?;
+        let repo = self.user_repo()?;
+        let mut known = repo.as_ref().map(UserRepo::tracked).transpose()?.unwrap_or_default();
+        for commit in state.commits() {
+            known.extend(self.git.paths(commit)?);
+        }
+        let include = scan::compile_include(&state.include)?;
+        let chosen = self.choose_links(&project, &self.rules(repo.as_ref())?, &include, &known, &wanted, &mut state)?;
+        let mut linked = state.linked.clone();
+        // What the task made there itself is its own, and stays.
+        for path in chosen {
+            if place(&task, &path)? && task.state_shallow(&path).context(|| format!("read {path}"))?.is_none() {
+                linked.push(path);
+            } else if !state.missing.contains(&path) {
+                state.missing.push(path);
+            }
+        }
+        state.missing.retain(|path| !linked.contains(path));
+        state.linked = linked;
+        if !state.linked.is_empty() {
+            state.version = LINKED_VERSION;
+        }
+        // First, so that no link is ever taken for a change of the task.
+        self.save(&state)?;
+        let mut absent = Vec::new();
+        for path in folders.iter().filter(|path| state.linked.contains(path)) {
+            let what = || format!("read {path}");
+            let there = task.state_shallow(path).context(what)?.is_some();
+            let source = project.state_shallow(path).context(what)?.is_some_and(|meta| meta.is_dir());
+            if !there && source && place(&task, path)? && !absent.contains(path) {
+                absent.push(path.clone());
+            }
+        }
+        let result = private::link(&project, &task, &absent, &state.linked);
+        if !matches!(result, Ok(()) | Err(Error::Stopped)) {
+            let _ = private::settle(&task);
+        }
+        result
+    }
+
+    fn make_private(&self, state: &ChangesetState, folders: &[String]) -> Result<()> {
+        let mut chosen: Vec<&String> = Vec::new();
+        for folder in folders {
+            if !state.linked.contains(folder) {
+                return Err(Error::InvalidPath { path: folder.clone(), reason: "it was not linked when the task began" });
+            }
+            if !chosen.contains(&folder) {
+                chosen.push(folder);
+            }
+        }
+        let task = Root::open(&state.root).context(|| "open the task folder".into())?;
+        private::settle(&task)?;
+        let result = private::make(&self.project()?, &task, &chosen, &state.linked);
+        if !matches!(result, Ok(()) | Err(Error::Stopped)) {
+            // Frees the space; the next operation tries again.
+            let _ = private::settle(&task);
+        }
+        result
     }
 
     fn remove(&self, mut state: ChangesetState) -> Result<()> {
@@ -924,6 +1107,7 @@ impl Inner {
     /// Records the task folder. The state is saved if anything changed.
     fn capture(&self, mut state: ChangesetState) -> Result<(ChangesetState, Vec<Skipped>)> {
         let task = Root::open(&state.root).context(|| "open the task folder".into())?;
+        private::settle(&task)?;
         let mut known = self.git.paths(&state.base)?;
         if state.task != state.base {
             known.extend(self.git.paths(&state.task)?);
@@ -963,7 +1147,7 @@ impl Inner {
         let rules = self.rules(repo)?;
         let include = scan::compile_include(&state.include)?;
         let (commit, skipped) = retry(|| {
-            let Scan { files, skipped } = scan::scan(root, &rules, &include, &known)?;
+            let Scan { files, skipped } = scan::scan(root, &rules, &include, &known, &state.linked)?;
             let import = reference(&state.id, "import");
             Ok((self.git.snapshot(root, &files, &import, Some(&state.base), &known)?, skipped))
         })?;
@@ -1249,6 +1433,7 @@ impl Changeset {
         work: impl FnOnce(&mut Note, ChangesetState) -> Result<T>,
     ) -> Result<T> {
         self.inner.observe(name, Some(&self.id), |note| {
+            let _task = self.inner.lock_task(&self.id)?;
             let _guard = self.inner.lock()?;
             let state = self.load()?;
             note.agent(state.actor.as_ref());
@@ -1291,6 +1476,30 @@ impl Changeset {
                 }
             }
             Ok(merge)
+        })
+    }
+
+    /// Links more folders of the project, as [`StoreOptions::link`] does when a task
+    /// begins; such as dependencies installed since. Does nothing where the task
+    /// already has something. See [`ChangesetInfo`] for what is linked.
+    pub fn link(&self, folders: &[String]) -> Result<()> {
+        self.observe("link", |_, state| self.inner.link(state, folders))
+    }
+
+    /// Replaces links to folders of the project, from [`StoreOptions::link`], with
+    /// copies of the task's own, so that it can write to them; to install packages,
+    /// for example. The copies never land. Stop the task's processes that use the
+    /// folders first. Folders that are the task's own already stay as they are.
+    pub fn make_private(&self, folders: &[String]) -> Result<()> {
+        self.inner.observe("make_private", Some(&self.id), |note| {
+            let _task = self.inner.lock_task(&self.id)?;
+            // Copying can take long, and only this task's folder changes. So the
+            // others need not wait: not for this lock, and not for the store's.
+            let guard = self.inner.lock()?;
+            let state = self.load()?;
+            drop(guard);
+            note.agent(state.actor.as_ref());
+            self.inner.make_private(&state, folders)
         })
     }
 

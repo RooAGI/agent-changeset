@@ -149,6 +149,14 @@ impl Changeset {
         object(py, json::merge(&run(py, || self.inner.merge())?))
     }
 
+    fn link(&self, py: Python<'_>, folders: Vec<String>) -> PyResult<()> {
+        run(py, || self.inner.link(&folders))
+    }
+
+    fn make_private(&self, py: Python<'_>, folders: Vec<String>) -> PyResult<()> {
+        run(py, || self.inner.make_private(&folders))
+    }
+
     fn merged<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         object(py, run(py, || self.inner.merged())?.map_or(Value::Null, |merged| json::merged(&merged)))
     }

@@ -11,6 +11,12 @@ export interface StoreOptions {
   exclude?: string[]
   /** Ignored files to lend to tasks, in `.gitignore` syntax. Never landed. */
   include?: string[]
+  /**
+   * Folders a task shares with the project, such as `node_modules`: exact paths,
+   * not patterns. Never landed. The task gets a link, and writing through it
+   * changes the project's folder, so a sandbox must deny that.
+   */
+  link?: string[]
   /** Leave out common secrets, caches and system files. Default: true. */
   defaultExcludes?: boolean
   /** For git projects, make task folders worktrees. Default: true. */
@@ -106,7 +112,7 @@ export interface Conflict {
 
 export interface Skipped {
   path: string
-  reason: 'default_exclude' | 'excluded' | 'included' | 'cache' | 'not_utf8' | 'special'
+  reason: 'default_exclude' | 'excluded' | 'included' | 'linked' | 'cache' | 'not_utf8' | 'special'
 }
 
 export interface Clean {
@@ -154,6 +160,10 @@ export interface ChangesetInfo {
   created_ms: number
   actor: Actor | null
   worktree: boolean
+  /** Folders the task shares with the project. */
+  linked: string[]
+  /** Folders that were to be linked, but had no source or no place in the task. */
+  missing: string[]
   conflicts: Conflict[]
   can_undo: boolean
 }
@@ -199,6 +209,16 @@ export class Changeset {
   capture(): Promise<{ changes: Change[]; skipped: Skipped[] }>
   /** Combines the task's changes with the project as it is now, in the task folder. */
   merge(): Promise<Clean | Conflicts>
+  /**
+   * Links more folders, as the `link` option does; such as dependencies installed
+   * since. Does nothing where the task already has something.
+   */
+  link(folders: string[]): Promise<void>
+  /**
+   * Replaces links to folders of the `link` option with copies of the task's own,
+   * so that it can write to them; to install packages, for example. They never land.
+   */
+  makePrivate(folders: string[]): Promise<void>
   /** The current clean merge, if there is one. */
   merged(): Promise<Clean | null>
   /** Marks conflicts as resolved. Returns the ones that are left. */
